@@ -14,6 +14,7 @@ import (
 	ecsmodel "k8s.io/cloud-provider-alibaba-cloud/pkg/model/ecs"
 	nlbmodel "k8s.io/cloud-provider-alibaba-cloud/pkg/model/nlb"
 	"k8s.io/cloud-provider-alibaba-cloud/pkg/model/tag"
+	prvd "k8s.io/cloud-provider-alibaba-cloud/pkg/provider"
 	"k8s.io/cloud-provider-alibaba-cloud/pkg/util"
 )
 
@@ -1037,4 +1038,58 @@ func TestAssociatedSecurityGroupOperations(t *testing.T) {
 		err := mgr.updateAssociatedSecurityGroupRules(reqCtx, local, remote)
 		assert.NoError(t, err)
 	})
+}
+
+type tokenRecordingSecurityGroupCloud struct {
+	prvd.Provider
+	tokens []string
+}
+
+func (c *tokenRecordingSecurityGroupCloud) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup, clientToken string) (string, error) {
+	c.tokens = append(c.tokens, clientToken)
+	return "sg-created", nil
+}
+
+func TestCreateAssociatedSecurityGroupClientToken(t *testing.T) {
+	recon, err := getReconcileNLB()
+	assert.NoError(t, err)
+	svc := &v1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: v1.NamespaceDefault,
+			Name:      "sg-token-svc",
+			UID:       "sg-token-uid",
+		},
+	}
+	reqCtx := &svcCtx.RequestContext{
+		Ctx:     context.TODO(),
+		Service: svc,
+		Anno:    annotation.NewAnnotationRequest(svc),
+		Log:     util.NLBLog.WithValues("service", util.Key(svc)),
+	}
+	cloud := &tokenRecordingSecurityGroupCloud{Provider: recon.cloud}
+	mgr := NewNLBManager(cloud)
+	local := &nlbmodel.NetworkLoadBalancer{
+		LoadBalancerAttribute: &nlbmodel.LoadBalancerAttribute{
+			SourceRanges: []string{"192.168.1.0/24"},
+			VpcId:        "vpc-nlb",
+		},
+	}
+
+	_, err = mgr.CreateAssociatedSecurityGroup(reqCtx, local)
+	assert.NoError(t, err)
+	_, err = mgr.CreateAssociatedSecurityGroup(reqCtx, local)
+	assert.NoError(t, err)
+	assert.NotEmpty(t, cloud.tokens[0])
+	assert.Equal(t, cloud.tokens[0], cloud.tokens[1],
+		"a retried create of the same security group must reuse the client token")
+
+	remote := &nlbmodel.NetworkLoadBalancer{
+		LoadBalancerAttribute:   &nlbmodel.LoadBalancerAttribute{},
+		AssociatedSecurityGroup: &ecsmodel.SecurityGroup{ID: "sg-created"},
+	}
+	assert.NoError(t, mgr.DeleteAssociatedSecurityGroup(reqCtx, remote))
+	_, err = mgr.CreateAssociatedSecurityGroup(reqCtx, local)
+	assert.NoError(t, err)
+	assert.NotEqual(t, cloud.tokens[0], cloud.tokens[2],
+		"a security group recreated after delete needs a new client token")
 }

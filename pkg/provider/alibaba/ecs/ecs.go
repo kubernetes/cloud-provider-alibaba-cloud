@@ -193,13 +193,16 @@ func convertSecurityGroupTags(tags ecs.TagsInDescribeSecurityGroups) []tag.Tag {
 	return result
 }
 
-func (e *ECSProvider) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup) (string, error) {
+func (e *ECSProvider) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup, clientToken string) (string, error) {
 	req := ecs.CreateCreateSecurityGroupRequest()
 	req.VpcId = sg.VpcID
 	req.SecurityGroupName = sg.Name
 	req.SecurityGroupType = sg.Type
 	req.Description = sg.Description
 	req.ResourceGroupId = sg.ResourceGroupID
+	if clientToken != "" {
+		req.ClientToken = clientToken
+	}
 
 	if len(sg.Tags) > 0 {
 		ecstags := make([]ecs.CreateSecurityGroupTag, 0, len(sg.Tags))

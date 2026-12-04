@@ -466,17 +466,23 @@ func (mgr *NLBManager) CreateAssociatedSecurityGroup(reqCtx *svcCtx.RequestConte
 		Type:            ecsmodel.SecurityGroupTypeEnterprise,
 		VpcID:           vpcId,
 		ResourceGroupID: rgId,
-		Permissions:     buildSecurityGroupPermissionsFromSourceRanges(reqCtx, mdl.LoadBalancerAttribute.SourceRanges),
 		Tags:            tags,
 	}
 
-	id, err := mgr.cloud.CreateSecurityGroup(reqCtx.Ctx, sg)
+	clientToken := ""
+	if t, ok := mgr.tokenCache.Get(sg.Name); ok {
+		clientToken = t.(string)
+	} else {
+		clientToken = utils.GetUUID()
+		mgr.tokenCache.Set(sg.Name, clientToken)
+	}
+
+	id, err := mgr.cloud.CreateSecurityGroup(reqCtx.Ctx, sg, clientToken)
 	if err != nil {
 		return nil, fmt.Errorf("error to create security group for nlb, svc [%s], err: %w",
 			util.Key(reqCtx.Anno.Service), err)
 	}
 	sg.ID = id
-	sg.Permissions = nil
 	return &sg, nil
 }
 
@@ -519,6 +525,9 @@ func (mgr *NLBManager) DeleteAssociatedSecurityGroup(reqCtx *svcCtx.RequestConte
 		return fmt.Errorf("error to delete associated security group, sgId: %s, svc: %s, err: %w",
 			remote.AssociatedSecurityGroup.ID, remote.NamespacedName, err)
 	}
+	// the group is gone, so a later create of the same name must not be answered
+	// with the token of the deleted group
+	mgr.tokenCache.Remove(getSecurityGroupName(reqCtx))
 	return nil
 }
 

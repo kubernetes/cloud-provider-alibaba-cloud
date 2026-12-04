@@ -94,7 +94,7 @@ func (c sourceRangesCreateCloud) DescribeSecurityGroups(context.Context, []tag.T
 	return nil, nil
 }
 
-func (c sourceRangesCreateCloud) CreateSecurityGroup(context.Context, ecsmodel.SecurityGroup) (string, error) {
+func (c sourceRangesCreateCloud) CreateSecurityGroup(context.Context, ecsmodel.SecurityGroup, string) (string, error) {
 	return c.sgID, nil
 }
 

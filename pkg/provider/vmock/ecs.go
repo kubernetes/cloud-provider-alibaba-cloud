@@ -149,7 +149,7 @@ func (d *MockECS) ModifySecurityGroupAttribute(ctx context.Context, sgId string,
 	return nil
 }
 
-func (d *MockECS) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup) (string, error) {
+func (d *MockECS) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup, clientToken string) (string, error) {
 	return "sg-mock", nil
 }
 
