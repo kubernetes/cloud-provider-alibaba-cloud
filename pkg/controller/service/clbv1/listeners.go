@@ -578,6 +578,19 @@ func (t *https) updateDomainExtensions(reqCtx *svcCtx.RequestContext, lbId strin
 			"toAdd", toAdd, "toDelete", toDelete, "toUpdate", toUpdate)
 	}
 
+	for _, domain := range toUpdate {
+		if domain.DomainExtensionId == "" {
+			return fmt.Errorf("update domain extension %q on load balancer %s listener %d: missing DomainExtensionId",
+				domain.Domain, lbId, local.ListenerPort)
+		}
+	}
+	for _, domain := range toDelete {
+		if domain.DomainExtensionId == "" {
+			return fmt.Errorf("delete domain extension %q on load balancer %s listener %d: missing DomainExtensionId",
+				domain.Domain, lbId, local.ListenerPort)
+		}
+	}
+
 	var errs []error
 	if len(toUpdate) != 0 {
 		for _, domain := range toUpdate {
@@ -598,12 +611,12 @@ func (t *https) updateDomainExtensions(reqCtx *svcCtx.RequestContext, lbId strin
 			}
 		}
 	}
+	// Keep existing bindings after real failures, but continue collecting dry-run hints.
+	if err := utilerrors.NewAggregate(errs); utilerrors.FilterOut(err, dryrun.IsHintError) != nil {
+		return err
+	}
 	if len(toDelete) != 0 {
 		for _, domain := range toDelete {
-			if domain.DomainExtensionId == "" {
-				reqCtx.Log.Error(nil, fmt.Sprintf("https listener %d domain extension %s has no id, skip delete", local.ListenerPort, domain))
-				continue
-			}
 			err := t.mgr.cloud.DeleteDomainExtension(reqCtx.Ctx, domain.DomainExtensionId)
 			if err != nil {
 				reqCtx.Log.Error(err, fmt.Sprintf("delete https listener %d domain extension %s error: %s", local.ListenerPort, domain, err.Error()))
@@ -1204,7 +1217,7 @@ func diffDomainExtensions(local, remote []model.DomainExtension) ([]model.Domain
 			if l.Domain == r.Domain {
 				found = true
 				if l.ServerCertificateId != r.ServerCertificateId {
-					l.ServerCertificateId = r.ServerCertificateId
+					l.DomainExtensionId = r.DomainExtensionId
 					toUpdate = append(toUpdate, l)
 				}
 				break

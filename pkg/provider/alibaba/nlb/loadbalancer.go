@@ -441,7 +441,7 @@ func (p *NLBProvider) UpdateNLBSecurityGroupIds(ctx context.Context, mdl *nlbmod
 		}
 		klog.V(5).Infof("RequestId: %s, API: %s", tea.StringValue(resp.Body.RequestId), "LoadBalancerJoinSecurityGroup")
 
-		err = p.WaitJobFinish(nil, "LoadBalancerJoinSecurityGroup", tea.StringValue(resp.Body.JobId))
+		err = p.WaitJobFinish(ctx, "LoadBalancerJoinSecurityGroup", tea.StringValue(resp.Body.JobId))
 		if err != nil {
 			return err
 		}
@@ -572,7 +572,7 @@ func (p *NLBProvider) DetachCommonBandwidthPackageFromLoadBalancer(ctx context.C
 	}
 
 	klog.V(5).Infof("RequestId: %s, API: %s", tea.StringValue(resp.Body.RequestId), "DetachCommonBandwidthPackageFromLoadBalancer")
-	err = p.WaitJobFinish(nil, "DetachCommonBandwidthPackageFromLoadBalancer", tea.StringValue(resp.Body.JobId))
+	err = p.WaitJobFinish(ctx, "DetachCommonBandwidthPackageFromLoadBalancer", tea.StringValue(resp.Body.JobId))
 	if err != nil {
 		return err
 	}
@@ -843,31 +843,39 @@ func (p *NLBProvider) WaitJobFinish(ctx context.Context, api, jobId string, args
 		interval = args[0]
 		timeout = args[1]
 	}
-	var (
-		resp   *nlb.GetJobStatusResponse
-		retErr error
-	)
-	_ = wait.PollImmediate(interval, timeout, func() (bool, error) {
-		req := &nlb.GetJobStatusRequest{}
-		req.JobId = tea.String(jobId)
-		retErr = retryOnThrottling("GetJobStatus", func() error {
+	req := &nlb.GetJobStatusRequest{JobId: tea.String(jobId)}
+	var status string
+	err := wait.PollUntilContextTimeout(ctx, interval, timeout, true, func(ctx context.Context) (bool, error) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		var resp *nlb.GetJobStatusResponse
+		err := retryOnThrottling("GetJobStatus", func() error {
 			var err error
 			resp, err = p.auth.NLB.GetJobStatus(req)
 			return err
 		})
-		if retErr != nil {
-			retErr = util.SDKError(fmt.Sprintf("%s-GetJobStatus", api), retErr)
-			return false, retErr
+		if err != nil {
+			return false, util.SDKError(fmt.Sprintf("%s-GetJobStatus", api), err)
 		}
 		if resp == nil || resp.Body == nil {
-			retErr = fmt.Errorf("OpenAPI %s GetJobStatus resp is nil, JobId: %s", api, jobId)
-			return false, nil
+			return false, fmt.Errorf("GetJobStatus response is nil")
 		}
 
-		retErr = nil
-		return tea.StringValue(resp.Body.Status) == "Succeeded", retErr
+		status = tea.StringValue(resp.Body.Status)
+		switch status {
+		case "Succeeded":
+			return true, nil
+		case "Failed":
+			return false, fmt.Errorf("job failed, RequestId: %s", tea.StringValue(resp.Body.RequestId))
+		default:
+			return false, nil
+		}
 	})
-	return retErr
+	if err != nil {
+		return fmt.Errorf("OpenAPI %s job %s (last status %q): %w", api, jobId, status, err)
+	}
+	return nil
 }
 
 func (p *NLBProvider) BatchWaitJobsFinish(ctx context.Context, api string, jobIds []string, args ...time.Duration) error {

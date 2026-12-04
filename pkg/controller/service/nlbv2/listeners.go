@@ -541,14 +541,18 @@ func (mgr *ListenerManager) updateListenerAdditionalCertificates(ctx context.Con
 	if len(toAdd) != 0 {
 		err := mgr.BatchAssociateAdditionalCertificates(ctx, remote.ListenerId, toAdd)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("error associate additional certs: %s", err.Error()))
+			errs = append(errs, fmt.Errorf("error associate additional certs: %w", err))
+			// Keep existing certificates after real failures, but continue collecting dry-run hints.
+			if utilerrors.FilterOut(err, dryrun.IsHintError) != nil {
+				return utilerrors.NewAggregate(errs)
+			}
 		}
 	}
 
 	if len(toDelete) != 0 {
 		err := mgr.BatchDisassociateAdditionalCertificates(ctx, remote.ListenerId, toDelete)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("error disassociate additional certs: %s", err.Error()))
+			errs = append(errs, fmt.Errorf("error disassociate additional certs: %w", err))
 		}
 	}
 

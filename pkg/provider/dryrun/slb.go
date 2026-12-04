@@ -402,5 +402,5 @@ func getDryRunMsg(ctx context.Context) string {
 }
 
 func hintError(openapi, msg string) error {
-	return fmt.Errorf("OpenAPI: %s, Message: %s", openapi, msg)
+	return &dryrun.HintError{OpenAPI: openapi, Message: msg}
 }

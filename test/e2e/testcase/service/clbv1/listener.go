@@ -824,6 +824,44 @@ func RunListenerTestCases(f *framework.Framework) {
 						gomega.Expect(err).To(gomega.BeNil())
 					})
 
+					ginkgo.It("domain extensions: same domain certID2 -> certID", func() {
+						gomega.Expect(options.TestConfig.CertID2).NotTo(gomega.Equal(options.TestConfig.CertID),
+							"certificate replacement requires two distinct certificate IDs")
+						const domain = "*.example.com"
+						oldsvc, err := f.Client.KubeClient.CreateServiceByAnno(map[string]string{
+							annotation.Annotation(annotation.ProtocolPort):     "https:443",
+							annotation.Annotation(annotation.CertID):           options.TestConfig.CertID,
+							annotation.Annotation(annotation.DomainExtensions): fmt.Sprintf("%s:%s", domain, options.TestConfig.CertID2),
+						})
+						gomega.Expect(err).To(gomega.BeNil())
+						gomega.Expect(f.ExpectLoadBalancerEqual(oldsvc)).To(gomega.Succeed())
+
+						_, remote, err := f.FindLoadBalancer()
+						gomega.Expect(err).To(gomega.BeNil())
+						lbID := remote.LoadBalancerAttribute.LoadBalancerId
+						extensions, err := f.Client.CloudClient.DescribeDomainExtensions(context.Background(), lbID, 443)
+						gomega.Expect(err).To(gomega.BeNil())
+						gomega.Expect(extensions).To(gomega.HaveLen(1))
+						bindingID := extensions[0].DomainExtensionId
+						gomega.Expect(bindingID).NotTo(gomega.BeEmpty())
+						gomega.Expect(extensions[0].Domain).To(gomega.Equal(domain))
+						gomega.Expect(extensions[0].ServerCertificateId).To(gomega.Equal(options.TestConfig.CertID2))
+
+						newsvc := oldsvc.DeepCopy()
+						newsvc.Annotations[annotation.Annotation(annotation.DomainExtensions)] = fmt.Sprintf("%s:%s", domain, options.TestConfig.CertID)
+						newsvc, err = f.Client.KubeClient.PatchService(oldsvc, newsvc)
+						gomega.Expect(err).To(gomega.BeNil())
+						gomega.Expect(f.ExpectLoadBalancerEqual(newsvc)).To(gomega.Succeed())
+
+						extensions, err = f.Client.CloudClient.DescribeDomainExtensions(context.Background(), lbID, 443)
+						gomega.Expect(err).To(gomega.BeNil())
+						gomega.Expect(extensions).To(gomega.Equal([]model.DomainExtension{{
+							DomainExtensionId:   bindingID,
+							Domain:              domain,
+							ServerCertificateId: options.TestConfig.CertID,
+						}}))
+					})
+
 					ginkgo.It("domain extensions: extension certID2 domain A -> extension certID2 domain B", func() {
 						oldsvc, err := f.Client.KubeClient.CreateServiceByAnno(map[string]string{
 							annotation.Annotation(annotation.ProtocolPort):     "https:443",
