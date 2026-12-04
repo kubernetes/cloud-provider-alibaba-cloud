@@ -96,7 +96,7 @@ type IInstance interface {
 	DescribeNetworkInterfaces(vpcId string, ips []string, ipVersionType model.AddressIPVersionType) (map[string]string, error)
 	DescribeNetworkInterfacesByIDs(ids []string) ([]*EniAttribute, error)
 	ModifyNetworkInterfaceSourceDestCheck(id string, enabled bool) error
-	CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup) error
+	CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup) (string, error)
 	DescribeSecurityGroups(ctx context.Context, tag []tag.Tag) ([]ecsmodel.SecurityGroup, error)
 	DescribeSecurityGroupAttribute(ctx context.Context, sgId string) (ecsmodel.SecurityGroup, error)
 	DeleteSecurityGroup(ctx context.Context, sgId string) error

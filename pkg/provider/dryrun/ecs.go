@@ -96,11 +96,11 @@ func (d *DryRunECS) ModifySecurityGroupAttribute(ctx context.Context, sgId strin
 	return hintError(mtype, fmt.Sprintf("need to modify security group attribute %s", sgId))
 }
 
-func (d *DryRunECS) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup) error {
+func (d *DryRunECS) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup) (string, error) {
 	mtype := MTypeCreateSecurityGroup
 	svc := getService(ctx)
 	dryrun.AddEvent(dryrun.NLB, util.Key(svc), "", CodeCreateSecurityGroup, dryrun.ERROR, "")
-	return hintError(mtype, fmt.Sprintf("need to create security group %s", sg.Name))
+	return "", hintError(mtype, fmt.Sprintf("need to create security group %s", sg.Name))
 }
 
 func (d *DryRunECS) ModifySecurityGroupRule(ctx context.Context, sgId string, permission ecsmodel.SecurityGroupPermission) error {

@@ -193,7 +193,7 @@ func convertSecurityGroupTags(tags ecs.TagsInDescribeSecurityGroups) []tag.Tag {
 	return result
 }
 
-func (e *ECSProvider) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup) error {
+func (e *ECSProvider) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup) (string, error) {
 	req := ecs.CreateCreateSecurityGroupRequest()
 	req.VpcId = sg.VpcID
 	req.SecurityGroupName = sg.Name
@@ -215,10 +215,10 @@ func (e *ECSProvider) CreateSecurityGroup(ctx context.Context, sg ecsmodel.Secur
 	resp, err := e.auth.ECS.CreateSecurityGroup(req)
 	if err != nil {
 		klog.Errorf("calling CreateSecurityGroup: securityGroupName=%s, message=[%s].", sg.Name, err.Error())
-		return err
+		return "", err
 	}
 	klog.V(5).Infof("RequestId: %s, API: %s, securityGroupId: %s", resp.RequestId, "CreateSecurityGroup", resp.SecurityGroupId)
-	return nil
+	return resp.SecurityGroupId, nil
 }
 
 func (e *ECSProvider) RevokeSecurityGroup(ctx context.Context, sgId string, permissions []ecsmodel.SecurityGroupPermission) error {

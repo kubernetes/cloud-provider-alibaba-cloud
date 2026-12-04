@@ -555,13 +555,15 @@ func (m *ModelApplier) prepareAssociatedSecurityGroup(reqCtx *svcCtx.RequestCont
 		if remote.LoadBalancerAttribute.VpcId != "" {
 			local.LoadBalancerAttribute.VpcId = remote.LoadBalancerAttribute.VpcId
 		}
-		err = m.nlbMgr.CreateAssociatedSecurityGroup(reqCtx, local)
+		sg, err = m.nlbMgr.CreateAssociatedSecurityGroup(reqCtx, local)
 		if err != nil {
 			return err
 		}
-		sg, err = m.nlbMgr.FindAssociatedSecurityGroup(reqCtx)
-		if err != nil {
-			return err
+		if sg == nil || sg.ID == "" {
+			// the group exists, but without an id it can neither be bound to the nlb nor
+			// be cleaned up, fail the reconcile so that a retry can pick it up
+			return fmt.Errorf("error to create security group for nlb, svc [%s]: security group id is empty",
+				util.Key(reqCtx.Service))
 		}
 	}
 	if sg != nil {

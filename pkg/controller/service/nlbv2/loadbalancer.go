@@ -433,7 +433,7 @@ func (mgr *NLBManager) FindAssociatedSecurityGroup(reqCtx *svcCtx.RequestContext
 	return &sg, nil
 }
 
-func (mgr *NLBManager) CreateAssociatedSecurityGroup(reqCtx *svcCtx.RequestContext, mdl *nlbmodel.NetworkLoadBalancer) error {
+func (mgr *NLBManager) CreateAssociatedSecurityGroup(reqCtx *svcCtx.RequestContext, mdl *nlbmodel.NetworkLoadBalancer) (*ecsmodel.SecurityGroup, error) {
 	tags := []tag.Tag{
 		{
 			Key:   helper.TAGKEY,
@@ -452,7 +452,7 @@ func (mgr *NLBManager) CreateAssociatedSecurityGroup(reqCtx *svcCtx.RequestConte
 	if vpcId == "" {
 		// without a vpc the group is created in the default vpc of the account and can
 		// never be attached to this nlb
-		return fmt.Errorf("can not create security group for nlb, svc [%s]: vpc id is unknown",
+		return nil, fmt.Errorf("can not create security group for nlb, svc [%s]: vpc id is unknown",
 			util.Key(reqCtx.Anno.Service))
 	}
 	rgId := ctrlCfg.CloudCFG.Global.ResourceGroupID
@@ -470,12 +470,14 @@ func (mgr *NLBManager) CreateAssociatedSecurityGroup(reqCtx *svcCtx.RequestConte
 		Tags:            tags,
 	}
 
-	if err := mgr.cloud.CreateSecurityGroup(reqCtx.Ctx, sg); err != nil {
-		return fmt.Errorf("error to create security group for nlb, svc [%s], err: %w",
+	id, err := mgr.cloud.CreateSecurityGroup(reqCtx.Ctx, sg)
+	if err != nil {
+		return nil, fmt.Errorf("error to create security group for nlb, svc [%s], err: %w",
 			util.Key(reqCtx.Anno.Service), err)
 	}
-
-	return nil
+	sg.ID = id
+	sg.Permissions = nil
+	return &sg, nil
 }
 
 func (mgr *NLBManager) UpdateAssociatedSecurityGroup(reqCtx *svcCtx.RequestContext, local, remote *nlbmodel.NetworkLoadBalancer) error {

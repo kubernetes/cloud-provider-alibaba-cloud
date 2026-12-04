@@ -982,9 +982,13 @@ func TestAssociatedSecurityGroupOperations(t *testing.T) {
 			},
 			NamespacedName: util.NamespacedName(svc),
 		}
-		assert.NoError(t, mgr.CreateAssociatedSecurityGroup(reqCtx, local))
+		sg, err := mgr.CreateAssociatedSecurityGroup(reqCtx, local)
+		assert.NoError(t, err)
+		assert.Equal(t, "sg-mock", sg.ID)
+		assert.Empty(t, sg.Permissions, "rules are authorized after the group is created")
 		local.LoadBalancerAttribute.VpcId = ""
-		assert.Error(t, mgr.CreateAssociatedSecurityGroup(reqCtx, local),
+		_, err = mgr.CreateAssociatedSecurityGroup(reqCtx, local)
+		assert.Error(t, err,
 			"a group in an unknown vpc can never be attached to the nlb")
 	})
 
