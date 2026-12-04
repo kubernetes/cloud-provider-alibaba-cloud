@@ -801,13 +801,11 @@ func TestDiffDomainExtensions(t *testing.T) {
 			{Domain: "domain1", ServerCertificateId: "cert1_new"},
 		}
 		remote := []model.DomainExtension{
-			{Domain: "domain1", ServerCertificateId: "cert1_old"},
+			{DomainExtensionId: "de-1", Domain: "domain1", ServerCertificateId: "cert1_old"},
 		}
 		toAdd, toDelete, toUpdate := diffDomainExtensions(local, remote)
-		// Note: In the original function, the update logic modifies the local object
-		// So the ServerCertificateId becomes the remote value
 		expectedUpdate := []model.DomainExtension{
-			{Domain: "domain1", ServerCertificateId: "cert1_old"},
+			{DomainExtensionId: "de-1", Domain: "domain1", ServerCertificateId: "cert1_new"},
 		}
 		assert.Empty(t, toAdd)
 		assert.Empty(t, toDelete)
@@ -820,14 +818,14 @@ func TestDiffDomainExtensions(t *testing.T) {
 			{Domain: "domain3", ServerCertificateId: "cert3"},     // add
 		}
 		remote := []model.DomainExtension{
-			{Domain: "domain1", ServerCertificateId: "cert1_old"}, // update
-			{Domain: "domain2", ServerCertificateId: "cert2"},     // delete
+			{DomainExtensionId: "de-1", Domain: "domain1", ServerCertificateId: "cert1_old"}, // update
+			{DomainExtensionId: "de-2", Domain: "domain2", ServerCertificateId: "cert2"},     // delete
 		}
 		toAdd, toDelete, toUpdate := diffDomainExtensions(local, remote)
 		assert.Equal(t, []model.DomainExtension{{Domain: "domain3", ServerCertificateId: "cert3"}}, toAdd)
-		assert.Equal(t, []model.DomainExtension{{Domain: "domain2", ServerCertificateId: "cert2"}}, toDelete)
+		assert.Equal(t, []model.DomainExtension{{DomainExtensionId: "de-2", Domain: "domain2", ServerCertificateId: "cert2"}}, toDelete)
 		expectedUpdate := []model.DomainExtension{
-			{Domain: "domain1", ServerCertificateId: "cert1_old"},
+			{DomainExtensionId: "de-1", Domain: "domain1", ServerCertificateId: "cert1_new"},
 		}
 		assert.Equal(t, expectedUpdate, toUpdate)
 	})

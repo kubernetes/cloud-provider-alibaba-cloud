@@ -328,14 +328,14 @@ func (d DryRunNLB) ListNLBListenerCertificates(ctx context.Context, listenerId s
 func (d DryRunNLB) AssociateAdditionalCertificatesWithNLBListener(ctx context.Context, listenerId string, certIds []string) error {
 	mtype := MTypeAssociateAdditionalCertificatesWithListener
 	svc := getService(ctx)
-	dryrun.AddEvent(dryrun.NLB, fmt.Sprintf("%s/%s", util.Key(svc), listenerId), listenerId, CodeAssociateAdditionalCertificatesWithListener, dryrun.ERROR, "")
+	dryrun.AddEvent(dryrun.NLB, fmt.Sprintf("%s/%s/%s", util.Key(svc), listenerId, CodeAssociateAdditionalCertificatesWithListener), listenerId, CodeAssociateAdditionalCertificatesWithListener, dryrun.ERROR, "")
 	return hintError(mtype, fmt.Sprintf("additional certificates should be associated with listener %s", listenerId))
 }
 
 func (d DryRunNLB) DisassociateAdditionalCertificatesWithNLBListener(ctx context.Context, listenerId string, certIds []string) error {
 	mtype := MTypeDisassociateAdditionalCertificatesWithListener
 	svc := getService(ctx)
-	dryrun.AddEvent(dryrun.NLB, fmt.Sprintf("%s/%s", util.Key(svc), listenerId), listenerId, CodeDisassociateAdditionalCertificatesWithListener, dryrun.ERROR, "")
+	dryrun.AddEvent(dryrun.NLB, fmt.Sprintf("%s/%s/%s", util.Key(svc), listenerId, CodeDisassociateAdditionalCertificatesWithListener), listenerId, CodeDisassociateAdditionalCertificatesWithListener, dryrun.ERROR, "")
 	return hintError(mtype, fmt.Sprintf("additional certificates should be disassociated with listener %s", listenerId))
 }
 

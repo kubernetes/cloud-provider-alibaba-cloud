@@ -12,7 +12,10 @@ import (
 	"k8s.io/cloud-provider-alibaba-cloud/pkg/controller/service/reconcile/annotation"
 	svcCtx "k8s.io/cloud-provider-alibaba-cloud/pkg/controller/service/reconcile/context"
 	nlbmodel "k8s.io/cloud-provider-alibaba-cloud/pkg/model/nlb"
+	prvd "k8s.io/cloud-provider-alibaba-cloud/pkg/provider"
+	providerdryrun "k8s.io/cloud-provider-alibaba-cloud/pkg/provider/dryrun"
 	"k8s.io/cloud-provider-alibaba-cloud/pkg/util"
+	"k8s.io/cloud-provider-alibaba-cloud/pkg/util/dryrun"
 )
 
 func singlePort(p int32) *nlbmodel.ListenerAttribute {
@@ -262,22 +265,215 @@ func TestCreateAndUpdateListener(t *testing.T) {
 	})
 }
 
+type certificateCall struct {
+	operation  string
+	listenerId string
+	certIds    []string
+}
+
+type recordingCertificateProvider struct {
+	prvd.Provider
+	calls             []certificateCall
+	failAssociateCall int
+	associateErr      error
+	disassociateErr   error
+}
+
+func (p *recordingCertificateProvider) AssociateAdditionalCertificatesWithNLBListener(_ context.Context, listenerId string, certIds []string) error {
+	p.calls = append(p.calls, certificateCall{"associate", listenerId, append([]string(nil), certIds...)})
+	if len(p.calls) == p.failAssociateCall {
+		return p.associateErr
+	}
+	return nil
+}
+
+func (p *recordingCertificateProvider) DisassociateAdditionalCertificatesWithNLBListener(_ context.Context, listenerId string, certIds []string) error {
+	p.calls = append(p.calls, certificateCall{"disassociate", listenerId, append([]string(nil), certIds...)})
+	return p.disassociateErr
+}
+
 func TestUpdateListenerAdditionalCertificates(t *testing.T) {
-	recon, err := getReconcileNLB()
-	assert.NoError(t, err)
-	mgr := NewListenerManager(recon.cloud)
-
-	local := &nlbmodel.ListenerAttribute{
-		ListenerId:               "lis-id",
-		AdditionalCertificateIds: []string{"cert-1", "cert-2"},
+	newCerts := make([]string, 2*listenerMaxAssociateCertificateCount+1)
+	for i := range newCerts {
+		newCerts[i] = fmt.Sprintf("cert-new-%d", i)
 	}
-	remote := &nlbmodel.ListenerAttribute{
-		ListenerId:               "lis-id",
-		AdditionalCertificateIds: []string{"cert-2", "cert-3"},
+	batchCalls := []certificateCall{
+		{"associate", "lis-remote", newCerts[:listenerMaxAssociateCertificateCount]},
+		{"associate", "lis-remote", newCerts[listenerMaxAssociateCertificateCount : 2*listenerMaxAssociateCertificateCount]},
+		{"associate", "lis-remote", newCerts[2*listenerMaxAssociateCertificateCount:]},
+	}
+	associateErr := fmt.Errorf("association API failed")
+	disassociateErr := fmt.Errorf("disassociation API failed")
+	tests := []struct {
+		name              string
+		local             []string
+		remote            []string
+		failAssociateCall int
+		disassociateErr   error
+		wantCalls         []certificateCall
+		wantErr           string
+	}{
+		{
+			name:              "association failure preserves every existing certificate",
+			local:             []string{"cert-new", "cert-shared"},
+			remote:            []string{"cert-old-1", "cert-shared", "cert-old-2"},
+			failAssociateCall: 1,
+			wantCalls:         []certificateCall{{"associate", "lis-remote", []string{"cert-new"}}},
+			wantErr:           "error associate additional certs: association API failed",
+		},
+		{
+			name:   "successful replacement adds before deleting and retains shared certificate",
+			local:  []string{"cert-new", "cert-shared"},
+			remote: []string{"cert-old-1", "cert-shared", "cert-old-2"},
+			wantCalls: []certificateCall{
+				{"associate", "lis-remote", []string{"cert-new"}},
+				{"disassociate", "lis-remote", []string{"cert-old-1", "cert-old-2"}},
+			},
+		},
+		{
+			name:      "all addition batches succeed before removal",
+			local:     newCerts,
+			remote:    []string{"cert-old-1", "cert-old-2"},
+			wantCalls: append(append([]certificateCall(nil), batchCalls...), certificateCall{"disassociate", "lis-remote", []string{"cert-old-1", "cert-old-2"}}),
+		},
+		{
+			name:      "only add",
+			local:     []string{"cert-new", "cert-shared"},
+			remote:    []string{"cert-shared"},
+			wantCalls: []certificateCall{{"associate", "lis-remote", []string{"cert-new"}}},
+		},
+		{
+			name:      "only delete",
+			local:     []string{"cert-shared"},
+			remote:    []string{"cert-old", "cert-shared"},
+			wantCalls: []certificateCall{{"disassociate", "lis-remote", []string{"cert-old"}}},
+		},
+		{
+			name:   "no change regardless of order",
+			local:  []string{"cert-1", "cert-2"},
+			remote: []string{"cert-2", "cert-1"},
+		},
+		{
+			name: "no certificates",
+		},
+		{
+			name:            "removal failure is returned after successful association",
+			local:           []string{"cert-new"},
+			remote:          []string{"cert-old"},
+			disassociateErr: disassociateErr,
+			wantCalls: []certificateCall{
+				{"associate", "lis-remote", []string{"cert-new"}},
+				{"disassociate", "lis-remote", []string{"cert-old"}},
+			},
+			wantErr: "error disassociate additional certs: disassociation API failed",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cloud := &recordingCertificateProvider{
+				failAssociateCall: tt.failAssociateCall,
+				associateErr:      associateErr,
+				disassociateErr:   tt.disassociateErr,
+			}
+			mgr := NewListenerManager(cloud)
+			local := &nlbmodel.ListenerAttribute{
+				ListenerId:               "lis-local",
+				AdditionalCertificateIds: tt.local,
+			}
+			remote := &nlbmodel.ListenerAttribute{
+				ListenerId:               "lis-remote",
+				AdditionalCertificateIds: tt.remote,
+			}
+
+			err := mgr.updateListenerAdditionalCertificates(context.Background(), local, remote)
+
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.Equal(t, tt.wantCalls, cloud.calls)
+		})
 	}
 
-	err = mgr.updateListenerAdditionalCertificates(context.TODO(), local, remote)
-	assert.NoError(t, err)
+	for failedBatch := 1; failedBatch <= len(batchCalls); failedBatch++ {
+		t.Run(fmt.Sprintf("partial association failure in batch %d preserves every existing certificate", failedBatch), func(t *testing.T) {
+			cloud := &recordingCertificateProvider{
+				failAssociateCall: failedBatch,
+				associateErr:      associateErr,
+			}
+			mgr := NewListenerManager(cloud)
+			local := &nlbmodel.ListenerAttribute{
+				ListenerId:               "lis-local",
+				AdditionalCertificateIds: newCerts,
+			}
+			remote := &nlbmodel.ListenerAttribute{
+				ListenerId:               "lis-remote",
+				AdditionalCertificateIds: []string{"cert-old-1", "cert-old-2"},
+			}
+
+			err := mgr.updateListenerAdditionalCertificates(context.Background(), local, remote)
+
+			assert.EqualError(t, err, "error associate additional certs: association API failed")
+			// Batch processes all additions even on error, but no removal is safe.
+			assert.Equal(t, batchCalls, cloud.calls)
+		})
+	}
+}
+
+func TestUpdateListenerAdditionalCertificatesDryRun(t *testing.T) {
+	manyCerts := make([]string, 2*listenerMaxAssociateCertificateCount+1)
+	for i := range manyCerts {
+		manyCerts[i] = fmt.Sprintf("cert-new-%d", i)
+	}
+	tests := []struct {
+		name  string
+		certs []string
+	}{
+		{name: "single batch", certs: []string{"cert-new"}},
+		{name: "multiple batches", certs: manyCerts},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dryrun.Message.Lock.Lock()
+			previous, existed := dryrun.Message.Data[dryrun.NLB]
+			delete(dryrun.Message.Data, dryrun.NLB)
+			dryrun.Message.Lock.Unlock()
+			t.Cleanup(func() {
+				dryrun.Message.Lock.Lock()
+				defer dryrun.Message.Lock.Unlock()
+				if existed {
+					dryrun.Message.Data[dryrun.NLB] = previous
+				} else {
+					delete(dryrun.Message.Data, dryrun.NLB)
+				}
+			})
+
+			svc := &v1.Service{ObjectMeta: metav1.ObjectMeta{
+				Namespace: "test", Name: "nlb-dryrun-certificates",
+			}}
+			ctx := context.WithValue(context.Background(), dryrun.ContextService, svc)
+			cloud := &providerdryrun.DryRunCloud{DryRunNLB: providerdryrun.NewDryRunNLB(nil, nil)}
+			mgr := NewListenerManager(cloud)
+			local := &nlbmodel.ListenerAttribute{AdditionalCertificateIds: tt.certs}
+			remote := &nlbmodel.ListenerAttribute{ListenerId: "lis-remote", AdditionalCertificateIds: []string{"cert-old"}}
+
+			err := mgr.updateListenerAdditionalCertificates(ctx, local, remote)
+
+			assert.ErrorContains(t, err, providerdryrun.MTypeAssociateAdditionalCertificatesWithListener)
+			assert.ErrorContains(t, err, providerdryrun.MTypeDisassociateAdditionalCertificatesWithListener)
+			dryrun.Message.Lock.RLock()
+			var codes []string
+			for _, item := range dryrun.Message.Data[dryrun.NLB].ItemResults {
+				codes = append(codes, item.MessageCode)
+			}
+			dryrun.Message.Lock.RUnlock()
+			assert.Subset(t, codes, []string{
+				providerdryrun.CodeAssociateAdditionalCertificatesWithListener,
+				providerdryrun.CodeDisassociateAdditionalCertificatesWithListener,
+			})
+		})
+	}
 }
 
 func TestPortRange(t *testing.T) {

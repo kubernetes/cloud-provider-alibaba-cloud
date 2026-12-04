@@ -1,10 +1,27 @@
 package dryrun
 
 import (
+	"errors"
+	"fmt"
 	"sync"
 
 	"k8s.io/apimachinery/pkg/util/sets"
 )
+
+// HintError describes an operation that would be performed in dry-run mode.
+type HintError struct {
+	OpenAPI string
+	Message string
+}
+
+func (e *HintError) Error() string {
+	return fmt.Sprintf("OpenAPI: %s, Message: %s", e.OpenAPI, e.Message)
+}
+
+func IsHintError(err error) bool {
+	var hint *HintError
+	return errors.As(err, &hint)
+}
 
 type Instance struct {
 	lock       sync.Mutex
