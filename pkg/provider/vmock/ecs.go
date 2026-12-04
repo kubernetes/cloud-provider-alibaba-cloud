@@ -149,8 +149,8 @@ func (d *MockECS) ModifySecurityGroupAttribute(ctx context.Context, sgId string,
 	return nil
 }
 
-func (d *MockECS) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup) error {
-	return nil
+func (d *MockECS) CreateSecurityGroup(ctx context.Context, sg ecsmodel.SecurityGroup, clientToken string) (string, error) {
+	return "sg-mock", nil
 }
 
 func (d *MockECS) ModifySecurityGroupRule(ctx context.Context, sgId string, permission ecsmodel.SecurityGroupPermission) error {

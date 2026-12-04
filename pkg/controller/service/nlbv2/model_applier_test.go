@@ -85,6 +85,67 @@ func TestModelApplier_Apply_SourceRangesFailure(t *testing.T) {
 	}
 }
 
+type sourceRangesCreateCloud struct {
+	prvd.Provider
+	sgID string
+}
+
+func (c sourceRangesCreateCloud) DescribeSecurityGroups(context.Context, []tag.Tag) ([]ecsmodel.SecurityGroup, error) {
+	return nil, nil
+}
+
+func (c sourceRangesCreateCloud) CreateSecurityGroup(context.Context, ecsmodel.SecurityGroup, string) (string, error) {
+	return c.sgID, nil
+}
+
+func TestPrepareAssociatedSecurityGroupCreate(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		sgID    string
+		wantID  string
+		wantErr string
+	}{
+		{name: "bind the created group by its id", sgID: "sg-created", wantID: "sg-created"},
+		{name: "fail when the created group has no id", wantErr: "security group id is empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recon, err := getReconcileNLB()
+			if !assert.NoError(t, err) {
+				t.FailNow()
+			}
+			svc := &v1.Service{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: v1.NamespaceDefault,
+					Name:      "sg-create-svc",
+					UID:       "sg-create-uid",
+				},
+			}
+			reqCtx := getReqCtx(svc)
+			applier := NewModelApplier(NewNLBManager(sourceRangesCreateCloud{Provider: recon.cloud, sgID: tc.sgID}), nil, nil)
+			local := &nlbmodel.NetworkLoadBalancer{
+				LoadBalancerAttribute: &nlbmodel.LoadBalancerAttribute{
+					SourceRanges: []string{"192.168.1.0/24"},
+				},
+				NamespacedName: util.NamespacedName(svc),
+			}
+			remote := &nlbmodel.NetworkLoadBalancer{
+				LoadBalancerAttribute: &nlbmodel.LoadBalancerAttribute{
+					VpcId: "vpc-nlb",
+				},
+			}
+
+			err = applier.prepareAssociatedSecurityGroup(reqCtx, local, remote)
+			if tc.wantErr != "" {
+				assert.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tc.wantID, local.LoadBalancerAttribute.SourceRangesSecurityGroupId)
+			assert.Equal(t, tc.wantID, remote.AssociatedSecurityGroup.ID)
+		})
+	}
+}
+
 func TestModelApplier_Apply_CreateNLB(t *testing.T) {
 	recon, err := getReconcileNLB()
 	assert.Equal(t, nil, err)
