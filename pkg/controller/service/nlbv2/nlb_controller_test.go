@@ -17,6 +17,7 @@ import (
 	"k8s.io/cloud-provider-alibaba-cloud/pkg/controller/helper"
 	"k8s.io/cloud-provider-alibaba-cloud/pkg/controller/service/reconcile/annotation"
 	svcCtx "k8s.io/cloud-provider-alibaba-cloud/pkg/controller/service/reconcile/context"
+	"k8s.io/cloud-provider-alibaba-cloud/pkg/model"
 	ecsmodel "k8s.io/cloud-provider-alibaba-cloud/pkg/model/ecs"
 	nlbmodel "k8s.io/cloud-provider-alibaba-cloud/pkg/model/nlb"
 	prvd "k8s.io/cloud-provider-alibaba-cloud/pkg/provider"
@@ -550,6 +551,70 @@ func TestUpdateReadinessCondition(t *testing.T) {
 		err = recon.updateReadinessCondition(reqCtx, sgs)
 		assert.NoError(t, err)
 	})
+}
+
+func TestENIReadinessAfterServerGroupReconcile(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		create      bool
+		remoteCount int
+	}{
+		{name: "create 105", create: true},
+		{name: "scale 100 to 105", remoteCount: 100},
+		{name: "unchanged 105", remoteCount: 105},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recon, err := getReconcileNLB()
+			if !assert.NoError(t, err) {
+				return
+			}
+			mgr, err := NewServerGroupManager(recon.kubeClient, recon.cloud)
+			if !assert.NoError(t, err) {
+				return
+			}
+			svc := &v1.Service{ObjectMeta: metav1.ObjectMeta{
+				Name: ServiceName, Namespace: v1.NamespaceDefault,
+				Annotations: map[string]string{helper.BackendType: model.ENIBackendType},
+			}}
+			reqCtx := getReqCtx(svc)
+			condition := helper.BuildReadinessGatePodConditionTypeWithPrefix(helper.TargetHealthPodConditionServiceTypePrefix, svc.Name)
+			local := &nlbmodel.ServerGroup{ServerGroupId: "sg-test-id"}
+			for i := range 105 {
+				name := fmt.Sprintf("backend-%d", i)
+				pod := &v1.Pod{
+					ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: svc.Namespace},
+					Spec:       v1.PodSpec{ReadinessGates: []v1.PodReadinessGate{{ConditionType: condition}}},
+				}
+				if !assert.NoError(t, recon.kubeClient.Create(reqCtx.Ctx, pod)) {
+					return
+				}
+				local.Servers = append(local.Servers, nlbmodel.ServerGroupServer{
+					ServerType: nlbmodel.EniServerType,
+					ServerId:   name, ServerIp: name,
+					TargetRef: &v1.ObjectReference{Namespace: svc.Namespace, Name: name},
+				})
+			}
+			if tc.create {
+				err = mgr.CreateServerGroupAndAddServers(reqCtx, local, nil)
+			} else {
+				remote := &nlbmodel.ServerGroup{ServerGroupId: local.ServerGroupId, Servers: append([]nlbmodel.ServerGroupServer(nil), local.Servers[:tc.remoteCount]...)}
+				err = mgr.updateServerGroupServers(reqCtx, local, remote)
+			}
+			if !assert.NoError(t, err) || !assert.NoError(t, recon.updateReadinessCondition(reqCtx, []*nlbmodel.ServerGroup{local})) {
+				return
+			}
+			for i := range 105 {
+				pod := &v1.Pod{}
+				key := types.NamespacedName{Namespace: svc.Namespace, Name: fmt.Sprintf("backend-%d", i)}
+				if assert.NoError(t, recon.kubeClient.Get(reqCtx.Ctx, key, pod)) {
+					got := helper.GetPodCondition(pod, condition)
+					if assert.NotNil(t, got, "pod %s", key.Name) {
+						assert.Equal(t, v1.ConditionTrue, got.Status, "pod %s", key.Name)
+					}
+				}
+			}
+		})
+	}
 }
 
 func TestNLBControllerFunctions(t *testing.T) {

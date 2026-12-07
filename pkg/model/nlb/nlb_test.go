@@ -2,6 +2,7 @@ package nlb
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -217,6 +218,27 @@ func TestServerGroup_BackendInfo(t *testing.T) {
 	jsonData, _ = json.Marshal(truncatedServers)
 	expected = string(jsonData)
 	assert.Equal(t, expected, sgMany.BackendInfo())
+	assert.Equal(t, manyServers, sgMany.Servers)
+}
+
+func TestServerGroup_BackendInfoBoundary(t *testing.T) {
+	for _, count := range []int{100, 101, 105} {
+		t.Run(fmt.Sprintf("%d", count), func(t *testing.T) {
+			servers := make([]ServerGroupServer, count)
+			for i := range servers {
+				servers[i].Port = int32(i)
+			}
+			sg := &ServerGroup{Servers: servers}
+			logged := count
+			if logged > 100 {
+				logged = 100
+			}
+			expected, err := json.Marshal(servers[:logged])
+			assert.NoError(t, err)
+			assert.Equal(t, string(expected), sg.BackendInfo())
+			assert.Equal(t, servers, sg.Servers)
+		})
+	}
 }
 
 func TestNamedKey_IsManagedByService(t *testing.T) {
