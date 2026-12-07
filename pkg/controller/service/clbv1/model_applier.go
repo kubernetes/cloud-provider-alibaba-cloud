@@ -449,6 +449,11 @@ func buildVGroupCreateAndUpdateActions(reqCtx *svcCtx.RequestContext, local, rem
 }
 
 func (m *ModelApplier) cleanup(reqCtx *svcCtx.RequestContext, local *model.LoadBalancer, remote *model.LoadBalancer) error {
+	if local.LoadBalancerAttribute.PreserveOnDelete && helper.NeedDeleteLoadBalancer(reqCtx.Service) {
+		reqCtx.Log.Info("load balancer is preserved, skip vserver group cleanup")
+		return nil
+	}
+
 	// clean up vServerGroup
 	vgs := remote.VServerGroups
 	var actions []vGroupAction

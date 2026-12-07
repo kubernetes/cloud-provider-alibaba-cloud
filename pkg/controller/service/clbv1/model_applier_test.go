@@ -268,6 +268,83 @@ func TestModelApplier_Apply_PreserveIPv6LoadBalancerOnDelete(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+type preserveVGroupCloud struct {
+	vmock.MockCloud
+}
+
+func (c *preserveVGroupCloud) DeleteVServerGroup(ctx context.Context, id string) error {
+	return fmt.Errorf("delete vserver group %s", id)
+}
+
+func (c *preserveVGroupCloud) RemoveVServerGroupBackendServers(ctx context.Context, id, backends string) error {
+	return fmt.Errorf("remove backends from %s", id)
+}
+
+func TestPreserveOnDeleteResources(t *testing.T) {
+	deleted := metav1.Now()
+	tests := []struct {
+		name          string
+		deleting      bool
+		serviceType   v1.ServiceType
+		preserve      bool
+		wantPreserved bool
+	}{
+		{name: "preserve deleted service", deleting: true, serviceType: v1.ServiceTypeLoadBalancer, preserve: true, wantPreserved: true},
+		{name: "preserve after type change", serviceType: v1.ServiceTypeClusterIP, preserve: true, wantPreserved: true},
+		{name: "delete without preserve", deleting: true, serviceType: v1.ServiceTypeLoadBalancer},
+		{name: "normal reconcile with preserve", serviceType: v1.ServiceTypeLoadBalancer, preserve: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := getDefaultService()
+			svc.Spec.Type = tt.serviceType
+			if tt.deleting {
+				svc.DeletionTimestamp = &deleted
+			}
+			reqCtx := getReqCtx(svc)
+			local := &model.LoadBalancer{
+				NamespacedName: util.NamespacedName(svc),
+				LoadBalancerAttribute: model.LoadBalancerAttribute{
+					PreserveOnDelete: tt.preserve,
+				},
+			}
+			remote := &model.LoadBalancer{
+				LoadBalancerAttribute: model.LoadBalancerAttribute{LoadBalancerId: "lb-1"},
+				Listeners: []model.ListenerAttribute{{
+					ListenerPort: 80,
+					NamedKey: &model.ListenerNamedKey{
+						CID: base.CLUSTER_ID, Namespace: svc.Namespace, ServiceName: svc.Name,
+					},
+				}},
+			}
+			_, _, deletions, err := buildActionsForListeners(reqCtx, local, remote)
+			assert.NoError(t, err)
+			if tt.wantPreserved {
+				assert.Empty(t, deletions)
+			} else {
+				assert.Len(t, deletions, 1)
+			}
+
+			cloud := &preserveVGroupCloud{MockCloud: getMockCloudProvider().(vmock.MockCloud)}
+			applier := &ModelApplier{vGroupMgr: &VGroupManager{cloud: cloud}}
+			for _, vg := range []model.VServerGroup{
+				{VGroupId: "managed", NamedKey: &model.VGroupNamedKey{
+					CID: base.CLUSTER_ID, Namespace: svc.Namespace, ServiceName: svc.Name,
+				}},
+				{VGroupId: "user", IsUserManaged: true, Backends: []model.BackendAttribute{{ServerId: "ecs-1"}}},
+			} {
+				remote.VServerGroups = []model.VServerGroup{vg}
+				err := applier.cleanup(reqCtx, local, remote)
+				if tt.wantPreserved {
+					assert.NoError(t, err)
+				} else {
+					assert.Error(t, err)
+				}
+			}
+		})
+	}
+}
+
 func TestBuildRemoteModel(t *testing.T) {
 	vgm, err := getTestVGroupManager()
 	if err != nil {

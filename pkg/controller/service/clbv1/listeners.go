@@ -643,6 +643,11 @@ func forwardPort(port string, target int) (int, error) {
 }
 
 func buildActionsForListeners(reqCtx *svcCtx.RequestContext, local *model.LoadBalancer, remote *model.LoadBalancer) ([]CreateAction, []UpdateAction, []DeleteAction, error) {
+	if local.LoadBalancerAttribute.PreserveOnDelete && helper.NeedDeleteLoadBalancer(reqCtx.Service) {
+		reqCtx.Log.Info("load balancer is preserved, skip reconcile listeners during cleanup")
+		return nil, nil, nil, nil
+	}
+
 	var (
 		createActions []CreateAction
 		updateActions []UpdateAction
