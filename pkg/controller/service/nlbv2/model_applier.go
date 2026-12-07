@@ -79,9 +79,10 @@ func (m *ModelApplier) Apply(reqCtx *svcCtx.RequestContext, local *nlbmodel.Netw
 			return remote, fmt.Errorf("update nlb attribute error: %s", err.Error())
 		}
 
+		updateSecurityGroups := true
 		if !helper.NeedDeleteLoadBalancer(reqCtx.Service) {
 			tasks = append(tasks, func() error {
-				if err := m.nlbMgr.Update(reqCtx, local, remote); err != nil {
+				if err := m.nlbMgr.update(reqCtx, local, remote, updateSecurityGroups); err != nil {
 					return fmt.Errorf("update nlb attribute error: %s", err.Error())
 				}
 				return nil
@@ -91,6 +92,7 @@ func (m *ModelApplier) Apply(reqCtx *svcCtx.RequestContext, local *nlbmodel.Netw
 		if needFindAssociatedSecurityGroup(reqCtx.Service, local, remote) {
 			err := m.prepareAssociatedSecurityGroup(reqCtx, local, remote)
 			if err != nil {
+				updateSecurityGroups = false
 				reqCtx.Log.Error(err, "parepare source ranges error")
 				errs = append(errs, fmt.Errorf("update source ranges error: %s", err.Error()))
 			} else if local.LoadBalancerAttribute.SourceRangesSecurityGroupId != "" {
@@ -224,7 +226,7 @@ func (m *ModelApplier) prepareLoadBalancer(reqCtx *svcCtx.RequestContext, local,
 		if len(local.LoadBalancerAttribute.SecurityGroupIds) != 0 ||
 			local.LoadBalancerAttribute.IPv6AddressType != "" ||
 			local.LoadBalancerAttribute.CrossZoneEnabled != nil {
-			err := m.nlbMgr.Update(reqCtx, local, remote)
+			err := m.nlbMgr.update(reqCtx, local, remote, false)
 			if err != nil {
 				return err
 			}

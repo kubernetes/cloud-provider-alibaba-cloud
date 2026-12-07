@@ -175,6 +175,10 @@ func (mgr *NLBManager) Delete(reqCtx *svcCtx.RequestContext, mdl *nlbmodel.Netwo
 }
 
 func (mgr *NLBManager) Update(reqCtx *svcCtx.RequestContext, local, remote *nlbmodel.NetworkLoadBalancer) error {
+	return mgr.update(reqCtx, local, remote, true)
+}
+
+func (mgr *NLBManager) update(reqCtx *svcCtx.RequestContext, local, remote *nlbmodel.NetworkLoadBalancer, updateSecurityGroups bool) error {
 	local.LoadBalancerAttribute.LoadBalancerId = remote.LoadBalancerAttribute.LoadBalancerId
 	reqCtx.Log.Info(fmt.Sprintf("found nlb [%s], try to update load balancer attribute", remote.LoadBalancerAttribute.LoadBalancerId))
 	needUpdateAttribute := false
@@ -231,7 +235,7 @@ func (mgr *NLBManager) Update(reqCtx *svcCtx.RequestContext, local, remote *nlbm
 	if local.LoadBalancerAttribute.SourceRangesSecurityGroupId != "" {
 		localSecurityGroupIds = append(localSecurityGroupIds, local.LoadBalancerAttribute.SourceRangesSecurityGroupId)
 	}
-	if (local.LoadBalancerAttribute.SecurityGroupIds != nil || remote.AssociatedSecurityGroup != nil || len(localSecurityGroupIds) != 0) &&
+	if updateSecurityGroups && (local.LoadBalancerAttribute.SecurityGroupIds != nil || remote.AssociatedSecurityGroup != nil || len(localSecurityGroupIds) != 0) &&
 		!util.IsStringSliceEqual(localSecurityGroupIds, remote.LoadBalancerAttribute.SecurityGroupIds) {
 		reqCtx.Log.Info(fmt.Sprintf("SecurityGroupIds changed from %v to %v",
 			remote.LoadBalancerAttribute.SecurityGroupIds, localSecurityGroupIds))

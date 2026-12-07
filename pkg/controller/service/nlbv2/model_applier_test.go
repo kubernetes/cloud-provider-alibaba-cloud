@@ -43,6 +43,101 @@ func (c securityGroupFailureCloud) DescribeSecurityGroupAttribute(context.Contex
 	return ecsmodel.SecurityGroup{ID: "sg-wrong-vpc", VpcID: "vpc-other"}, nil
 }
 
+type securityGroupBindingCloud struct {
+	prvd.Provider
+	findErr     error
+	create      bool
+	findCalls   int
+	bound       []string
+	joined      []string
+	left        []string
+	updatedName string
+}
+
+func (c *securityGroupBindingCloud) FindNLB(ctx context.Context, mdl *nlbmodel.NetworkLoadBalancer) error {
+	c.findCalls++
+	if c.create && c.findCalls == 1 {
+		return nil
+	}
+	if err := c.Provider.FindNLB(ctx, mdl); err != nil {
+		return err
+	}
+	mdl.LoadBalancerAttribute.SecurityGroupIds = append([]string(nil), c.bound...)
+	return nil
+}
+
+func (c *securityGroupBindingCloud) DescribeSecurityGroups(context.Context, []tag.Tag) ([]ecsmodel.SecurityGroup, error) {
+	if c.findErr != nil {
+		return nil, c.findErr
+	}
+	return []ecsmodel.SecurityGroup{{ID: "sg-source"}}, nil
+}
+
+func (c *securityGroupBindingCloud) DescribeSecurityGroupAttribute(context.Context, string) (ecsmodel.SecurityGroup, error) {
+	return ecsmodel.SecurityGroup{ID: "sg-source", VpcID: "vpc-id"}, nil
+}
+
+func (c *securityGroupBindingCloud) NLBJoinSecurityGroup(_ context.Context, _ string, ids []string) error {
+	c.joined = append(c.joined, ids...)
+	return nil
+}
+
+func (c *securityGroupBindingCloud) NLBLeaveSecurityGroup(_ context.Context, _ string, ids []string) error {
+	c.left = append(c.left, ids...)
+	return nil
+}
+
+func (c *securityGroupBindingCloud) UpdateNLB(_ context.Context, mdl *nlbmodel.NetworkLoadBalancer) error {
+	c.updatedName = mdl.LoadBalancerAttribute.Name
+	return nil
+}
+
+func TestModelApplier_Apply_SourceRangesLookupPreservesBindings(t *testing.T) {
+	for _, create := range []bool{false, true} {
+		t.Run(fmt.Sprintf("create=%t", create), func(t *testing.T) {
+			recon, err := getReconcileNLB()
+			if !assert.NoError(t, err) {
+				t.FailNow()
+			}
+			svc := &v1.Service{}
+			if !assert.NoError(t, recon.kubeClient.Get(context.Background(), types.NamespacedName{Namespace: v1.NamespaceDefault, Name: ServiceName}, svc)) {
+				t.FailNow()
+			}
+			svc.Spec.LoadBalancerSourceRanges = []string{"192.168.1.0/24"}
+			svc.Annotations[annotation.Annotation(annotation.SecurityGroupIds)] = "sg-custom"
+			reqCtx := getReqCtx(svc)
+			cloud := &securityGroupBindingCloud{
+				Provider: recon.cloud,
+				findErr:  fmt.Errorf("security group lookup failed"),
+				create:   create,
+				bound:    []string{"sg-custom", "sg-source"},
+			}
+			recon.applier.nlbMgr.cloud = cloud
+			local, err := recon.builder.Instance(LocalModel).Build(reqCtx)
+			if !assert.NoError(t, err) {
+				t.FailNow()
+			}
+			local.LoadBalancerAttribute.Name = "new-nlb-name"
+			_, err = recon.applier.Apply(reqCtx, local)
+			assert.ErrorContains(t, err, "security group lookup failed")
+			assert.Empty(t, cloud.left)
+			assert.Empty(t, cloud.joined)
+			assert.Equal(t, "new-nlb-name", cloud.updatedName)
+
+			cloud.findErr = nil
+			cloud.bound = []string{"sg-custom"}
+			local, err = recon.builder.Instance(LocalModel).Build(reqCtx)
+			if !assert.NoError(t, err) {
+				t.FailNow()
+			}
+			_, err = recon.applier.Apply(reqCtx, local)
+			assert.NoError(t, err)
+			assert.Equal(t, []string{"sg-source"}, cloud.joined)
+			assert.Empty(t, cloud.left)
+		})
+	}
+}
+
 func TestModelApplier_Apply_SourceRangesFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
