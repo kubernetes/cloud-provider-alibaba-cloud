@@ -79,18 +79,11 @@ func (m *ModelApplier) Apply(reqCtx *svcCtx.RequestContext, local *nlbmodel.Netw
 			return remote, fmt.Errorf("update nlb attribute error: %s", err.Error())
 		}
 
-		if !helper.NeedDeleteLoadBalancer(reqCtx.Service) {
-			tasks = append(tasks, func() error {
-				if err := m.nlbMgr.Update(reqCtx, local, remote); err != nil {
-					return fmt.Errorf("update nlb attribute error: %s", err.Error())
-				}
-				return nil
-			})
-		}
-
+		updateSecurityGroups := true
 		if needFindAssociatedSecurityGroup(reqCtx.Service, local, remote) {
 			err := m.prepareAssociatedSecurityGroup(reqCtx, local, remote)
 			if err != nil {
+				updateSecurityGroups = false
 				reqCtx.Log.Error(err, "parepare source ranges error")
 				errs = append(errs, fmt.Errorf("update source ranges error: %s", err.Error()))
 			} else if local.LoadBalancerAttribute.SourceRangesSecurityGroupId != "" {
@@ -101,6 +94,15 @@ func (m *ModelApplier) Apply(reqCtx *svcCtx.RequestContext, local *nlbmodel.Netw
 					return nil
 				})
 			}
+		}
+
+		if !helper.NeedDeleteLoadBalancer(reqCtx.Service) {
+			tasks = append(tasks, func() error {
+				if err := m.nlbMgr.update(reqCtx, local, remote, updateSecurityGroups); err != nil {
+					return fmt.Errorf("update nlb attribute error: %s", err.Error())
+				}
+				return nil
+			})
 		}
 	}
 
@@ -219,12 +221,10 @@ func (m *ModelApplier) prepareLoadBalancer(reqCtx *svcCtx.RequestContext, local,
 			return fmt.Errorf("update remote model for lbId %s, error: %s",
 				remote.LoadBalancerAttribute.LoadBalancerId, err.Error())
 		}
-		// need update nlb security groups
-		// or ipv6 address type
-		if len(local.LoadBalancerAttribute.SecurityGroupIds) != 0 ||
-			local.LoadBalancerAttribute.IPv6AddressType != "" ||
+		// Update IPv6 address type or cross-zone settings after creation.
+		if local.LoadBalancerAttribute.IPv6AddressType != "" ||
 			local.LoadBalancerAttribute.CrossZoneEnabled != nil {
-			err := m.nlbMgr.Update(reqCtx, local, remote)
+			err := m.nlbMgr.update(reqCtx, local, remote, false)
 			if err != nil {
 				return err
 			}
