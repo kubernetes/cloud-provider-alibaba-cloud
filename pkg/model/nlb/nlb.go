@@ -239,12 +239,13 @@ type ServerGroup struct {
 }
 
 func (s *ServerGroup) BackendInfo() string {
-	if len(s.Servers) > 100 {
-		s.Servers = s.Servers[:100]
+	servers := s.Servers
+	if len(servers) > 100 {
+		servers = servers[:100]
 	}
-	backendJson, err := json.Marshal(s.Servers)
+	backendJson, err := json.Marshal(servers)
 	if err != nil {
-		return fmt.Sprintf("%v", s.Servers)
+		return fmt.Sprintf("%v", servers)
 	}
 	return string(backendJson)
 }
