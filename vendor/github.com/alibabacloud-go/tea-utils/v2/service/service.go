@@ -13,6 +13,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -49,25 +50,38 @@ func (s *ExtendsParameters) SetQueries(v map[string]*string) *ExtendsParameters 
 }
 
 type RuntimeOptions struct {
-	Autoretry         *bool              `json:"autoretry" xml:"autoretry"`
-	IgnoreSSL         *bool              `json:"ignoreSSL" xml:"ignoreSSL"`
-	Key               *string            `json:"key,omitempty" xml:"key,omitempty"`
-	Cert              *string            `json:"cert,omitempty" xml:"cert,omitempty"`
-	Ca                *string            `json:"ca,omitempty" xml:"ca,omitempty"`
-	MaxAttempts       *int               `json:"maxAttempts" xml:"maxAttempts"`
-	BackoffPolicy     *string            `json:"backoffPolicy" xml:"backoffPolicy"`
-	BackoffPeriod     *int               `json:"backoffPeriod" xml:"backoffPeriod"`
-	ReadTimeout       *int               `json:"readTimeout" xml:"readTimeout"`
-	ConnectTimeout    *int               `json:"connectTimeout" xml:"connectTimeout"`
-	LocalAddr         *string            `json:"localAddr" xml:"localAddr"`
-	HttpProxy         *string            `json:"httpProxy" xml:"httpProxy"`
-	HttpsProxy        *string            `json:"httpsProxy" xml:"httpsProxy"`
-	NoProxy           *string            `json:"noProxy" xml:"noProxy"`
-	MaxIdleConns      *int               `json:"maxIdleConns" xml:"maxIdleConns"`
-	Socks5Proxy       *string            `json:"socks5Proxy" xml:"socks5Proxy"`
-	Socks5NetWork     *string            `json:"socks5NetWork" xml:"socks5NetWork"`
-	KeepAlive         *bool              `json:"keepAlive" xml:"keepAlive"`
+	IdleTimeout    *int    `json:"idleTimeout" xml:"idleTimeout"`
+	Autoretry      *bool   `json:"autoretry" xml:"autoretry"`
+	IgnoreSSL      *bool   `json:"ignoreSSL" xml:"ignoreSSL"`
+	Key            *string `json:"key,omitempty" xml:"key,omitempty"`
+	Cert           *string `json:"cert,omitempty" xml:"cert,omitempty"`
+	Ca             *string `json:"ca,omitempty" xml:"ca,omitempty"`
+	MaxAttempts    *int    `json:"maxAttempts" xml:"maxAttempts"`
+	BackoffPolicy  *string `json:"backoffPolicy" xml:"backoffPolicy"`
+	BackoffPeriod  *int    `json:"backoffPeriod" xml:"backoffPeriod"`
+	ReadTimeout    *int    `json:"readTimeout" xml:"readTimeout"`
+	ConnectTimeout *int    `json:"connectTimeout" xml:"connectTimeout"`
+	LocalAddr      *string `json:"localAddr" xml:"localAddr"`
+	HttpProxy      *string `json:"httpProxy" xml:"httpProxy"`
+	HttpsProxy     *string `json:"httpsProxy" xml:"httpsProxy"`
+	NoProxy        *string `json:"noProxy" xml:"noProxy"`
+	MaxIdleConns   *int    `json:"maxIdleConns" xml:"maxIdleConns"`
+	Socks5Proxy    *string `json:"socks5Proxy" xml:"socks5Proxy"`
+	Socks5NetWork  *string `json:"socks5NetWork" xml:"socks5NetWork"`
+	KeepAlive      *bool   `json:"keepAlive" xml:"keepAlive"`
+	// OSS PrivateLink 上传地址（含协议），单次请求优先于 Config。
+	OssPrivateUrl     *string            `json:"ossPrivateUrl,omitempty" xml:"ossPrivateUrl,omitempty"`
 	ExtendsParameters *ExtendsParameters `json:"extendsParameters,omitempty" xml:"extendsParameters,omitempty"`
+
+	// WebSocket Specific Configuration
+	WebSocketPingInterval      *int        `json:"webSocketPingInterval" xml:"webSocketPingInterval"`           // Ping 间隔（毫秒）
+	WebSocketPongTimeout       *int        `json:"webSocketPongTimeout" xml:"webSocketPongTimeout"`             // Pong 超时（毫秒）
+	WebSocketEnableReconnect   *bool       `json:"webSocketEnableReconnect" xml:"webSocketEnableReconnect"`     // 是否启用自动重连
+	WebSocketReconnectInterval *int        `json:"webSocketReconnectInterval" xml:"webSocketReconnectInterval"` // 重连间隔（毫秒）
+	WebSocketMaxReconnectTimes *int        `json:"webSocketMaxReconnectTimes" xml:"webSocketMaxReconnectTimes"` // 最大重连次数
+	WebSocketWriteTimeout      *int        `json:"webSocketWriteTimeout" xml:"webSocketWriteTimeout"`           // 写入超时（毫秒）
+	WebSocketHandshakeTimeout  *int        `json:"webSocketHandshakeTimeout" xml:"webSocketHandshakeTimeout"`   // 握手超时（毫秒）
+	WebSocketHandler           interface{} `json:"-" xml:"-"`                                                   // WebSocket 消息处理器（不序列化），应使用 dara.WebSocketHandler 类型
 }
 
 var processStartTime int64 = time.Now().UnixNano() / 1e6
@@ -175,6 +189,10 @@ func (s *RuntimeOptions) SetConnectTimeout(v int) *RuntimeOptions {
 	return s
 }
 
+func (s *RuntimeOptions) SetIdleTimeout(v int) *RuntimeOptions {
+	s.IdleTimeout = &v
+	return s
+}
 func (s *RuntimeOptions) SetHttpProxy(v string) *RuntimeOptions {
 	s.HttpProxy = &v
 	return s
@@ -215,8 +233,53 @@ func (s *RuntimeOptions) SetKeepAlive(v bool) *RuntimeOptions {
 	return s
 }
 
+func (s *RuntimeOptions) SetOssPrivateUrl(v string) *RuntimeOptions {
+	s.OssPrivateUrl = &v
+	return s
+}
+
 func (s *RuntimeOptions) SetExtendsParameters(v *ExtendsParameters) *RuntimeOptions {
 	s.ExtendsParameters = v
+	return s
+}
+
+func (s *RuntimeOptions) SetWebSocketPingInterval(v int) *RuntimeOptions {
+	s.WebSocketPingInterval = &v
+	return s
+}
+
+func (s *RuntimeOptions) SetWebSocketPongTimeout(v int) *RuntimeOptions {
+	s.WebSocketPongTimeout = &v
+	return s
+}
+
+func (s *RuntimeOptions) SetWebSocketEnableReconnect(v bool) *RuntimeOptions {
+	s.WebSocketEnableReconnect = &v
+	return s
+}
+
+func (s *RuntimeOptions) SetWebSocketReconnectInterval(v int) *RuntimeOptions {
+	s.WebSocketReconnectInterval = &v
+	return s
+}
+
+func (s *RuntimeOptions) SetWebSocketMaxReconnectTimes(v int) *RuntimeOptions {
+	s.WebSocketMaxReconnectTimes = &v
+	return s
+}
+
+func (s *RuntimeOptions) SetWebSocketWriteTimeout(v int) *RuntimeOptions {
+	s.WebSocketWriteTimeout = &v
+	return s
+}
+
+func (s *RuntimeOptions) SetWebSocketHandshakeTimeout(v int) *RuntimeOptions {
+	s.WebSocketHandshakeTimeout = &v
+	return s
+}
+
+func (s *RuntimeOptions) SetWebSocketHandler(v interface{}) *RuntimeOptions {
+	s.WebSocketHandler = v
 	return s
 }
 
@@ -627,4 +690,12 @@ func ReadAsSSE(body io.ReadCloser) (<-chan SSEEvent, <-chan error) {
 		}
 	}()
 	return eventChannel, errorChannel
+}
+
+func GetHostName() *string {
+	hostname, err := os.Hostname()
+	if err != nil {
+		return tea.String("")
+	}
+	return tea.String(hostname)
 }
