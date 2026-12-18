@@ -2,7 +2,6 @@ package framework
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"regexp"
@@ -1538,47 +1537,43 @@ func (f *Framework) ExpectRouteEqual() error {
 		}
 	}
 
+	if len(tables) == 0 {
+		return fmt.Errorf("no route tables found in VPC %s", options.TestConfig.VPCID)
+	}
+
 	var retErr error
-	_ = wait.PollImmediate(30*time.Second, 5*time.Minute, func() (done bool, err error) {
+	err = wait.PollImmediate(30*time.Second, 5*time.Minute, func() (done bool, err error) {
 		nodes, err := f.Client.KubeClient.ListNodes()
 		if err != nil {
 			retErr = err
 			return false, nil
 		}
 
-		for _, node := range nodes {
-			if isVKNode(node) {
-				continue
-			}
-			found := false
-			for _, t := range tables {
-				routes, err := f.Client.CloudClient.ListRoute(context.TODO(), t)
-				if err != nil {
-					retErr = err
-					return false, nil
-				}
-				if len(routes) == 0 {
-					return false, nil
-				}
-				for _, route := range routes {
-					if route.DestinationCIDR == node.Spec.PodCIDR && route.ProviderId == node.Spec.ProviderID {
-						found = true
-						break
-					}
-				}
-			}
-			if !found {
-				tables, _ := json.Marshal(tables)
-				retErr = fmt.Errorf("node %s do not have route in tables %s of vpc %s ",
-					node.Name, string(tables), options.TestConfig.VPCID)
+		for _, table := range tables {
+			routes, err := f.Client.CloudClient.ListRoute(context.TODO(), table)
+			if err != nil {
+				retErr = err
 				return false, nil
 			}
+			for _, node := range nodes {
+				if isVKNode(node) {
+					continue
+				}
+				if !slices.ContainsFunc(routes, func(route *model.Route) bool {
+					return route.DestinationCIDR == node.Spec.PodCIDR && route.ProviderId == node.Spec.ProviderID
+				}) {
+					retErr = fmt.Errorf("route table %s missing route for node %s (%s via %s)", table, node.Name, node.Spec.PodCIDR, node.Spec.ProviderID)
+					return false, nil
+				}
+			}
 		}
-		retErr = nil
 		return true, nil
 	})
 
-	return retErr
+	if err != nil && retErr != nil {
+		return fmt.Errorf("%w: %w", err, retErr)
+	}
+	return err
 }
 
 func (f *Framework) FindLoadBalancer() (*v1.Service, *model.LoadBalancer, error) {
