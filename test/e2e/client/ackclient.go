@@ -1,6 +1,7 @@
 package client
 
 import (
+	"encoding/json"
 	"fmt"
 	"k8s.io/cloud-provider-alibaba-cloud/test/e2e/options"
 	"time"
@@ -148,22 +149,12 @@ func (e *ACKClient) DescribeClusterAddonsUpgradeStatus(clusterId string, compone
 }
 
 func (e *ACKClient) ModifyClusterConfiguration(clusterId string, addonName string, configs map[string]string) error {
-	var customizeConfigs []*cs.ModifyClusterConfigurationRequestCustomizeConfigConfigs
-	for k, v := range configs {
-		customizeConfigs = append(customizeConfigs, &cs.ModifyClusterConfigurationRequestCustomizeConfigConfigs{
-			Key:   tea.String(k),
-			Value: tea.String(v),
-		})
+	config, err := json.Marshal(configs)
+	if err != nil {
+		return err
 	}
-
-	req := &cs.ModifyClusterConfigurationRequest{
-		CustomizeConfig: []*cs.ModifyClusterConfigurationRequestCustomizeConfig{
-			{
-				Name:    tea.String(addonName),
-				Configs: customizeConfigs,
-			},
-		},
-	}
-	_, err := e.client.ModifyClusterConfiguration(tea.String(clusterId), req)
+	_, err = e.client.ModifyClusterAddon(&clusterId, &addonName, &cs.ModifyClusterAddonRequest{
+		Config: tea.String(string(config)),
+	})
 	return err
 }

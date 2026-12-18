@@ -78,7 +78,7 @@ func TestNewACKClient_ModifyClusterConfiguration(t *testing.T) {
 	}
 
 	configs := make(map[string]string)
-	configs["RouteTableIDS"] = ""
+	configs["routeTableIDs"] = ""
 
 	err = client.ModifyClusterConfiguration("<your-cluster-id>", "cloud-controller-manager",
 		configs)
