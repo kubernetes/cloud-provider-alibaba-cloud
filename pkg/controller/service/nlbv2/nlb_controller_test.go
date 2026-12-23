@@ -26,6 +26,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"testing"
 	"time"
@@ -77,6 +78,20 @@ func TestReconcileNLB_reconcileDeleteNLB(t *testing.T) {
 	_, err = recon.Reconcile(context.TODO(), req)
 	assert.Equal(t, nil, err)
 
+}
+
+func TestReconcileNLB_ServiceGetTimeout(t *testing.T) {
+	recon := &ReconcileNLB{
+		record: record.NewFakeRecorder(1),
+		kubeClient: fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				return context.DeadlineExceeded
+			},
+		}).Build(),
+	}
+	req := reconcile.Request{NamespacedName: types.NamespacedName{Namespace: v1.NamespaceDefault, Name: ServiceName}}
+	_, err := recon.Reconcile(context.Background(), req)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestReconcileNLB_reconcileNotFoundNLB(t *testing.T) {
