@@ -1053,8 +1053,7 @@ func podPercentAlgorithm(mode helper.TrafficPolicy, backends []model.BackendAttr
 	}
 	for i := range backends {
 		if backends[i].Type != model.ECSBackendType {
-			backends[i].Weight = weight * 1 / len(backends)
-			continue
+			backends[i].Weight = weight / len(backends)
 		} else {
 			backends[i].Weight = weight * ecsPods[backends[i].ServerId] / len(backends)
 		}
