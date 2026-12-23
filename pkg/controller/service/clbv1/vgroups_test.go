@@ -304,6 +304,20 @@ func TestPodNumberAlgorithm(t *testing.T) {
 	})
 }
 
+func TestLocalPercentWeightWithECI(t *testing.T) {
+	backends := []model.BackendAttribute{
+		{ServerId: "ecs-1", Type: model.ECSBackendType},
+		{ServerId: "eni-1", Type: model.ENIBackendType},
+	}
+	weight := 1
+	result := setWeightBackends(helper.LocalTrafficPolicy, backends, &weight, nil)
+	assert.Equal(t, 1, result[1].Weight)
+
+	weight = 0
+	result = setWeightBackends(helper.LocalTrafficPolicy, backends, &weight, nil)
+	assert.Equal(t, 0, result[1].Weight)
+}
+
 func TestPodPercentAlgorithm(t *testing.T) {
 	t.Run("empty backends", func(t *testing.T) {
 		backends := []model.BackendAttribute{}
