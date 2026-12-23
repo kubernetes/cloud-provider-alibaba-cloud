@@ -102,6 +102,20 @@ func TestNLBPodNumberAlgorithm_LocalMode_WeightByPodCount(t *testing.T) {
 	assert.Equal(t, int32(1), result[2].Weight) // ecs-2 has 1 pod
 }
 
+func TestNLBLocalWeightsScaleLargeNodes(t *testing.T) {
+	var backends []nlbmodel.ServerGroupServer
+	for id, count := range map[string]int{"large": 101, "medium": 51, "small": 1} {
+		for range count {
+			backends = append(backends, nlbmodel.ServerGroupServer{ServerId: id, ServerType: nlbmodel.EcsServerType})
+		}
+	}
+	got := make(map[string]int32)
+	for _, b := range setWeightBackends(helper.LocalTrafficPolicy, backends, nil, nil) {
+		got[b.ServerId] = b.Weight
+	}
+	assert.Equal(t, map[string]int32{"large": 100, "medium": 50, "small": 1}, got)
+}
+
 // --- setServerGroupAttributeFromAnno ---
 
 func TestSetServerGroupAttributeFromAnno_ValidDefaultWeight(t *testing.T) {
@@ -519,6 +533,20 @@ func TestDiff(t *testing.T) {
 			assert.Equal(t, tt.expectedUpdates, len(updates))
 		})
 	}
+}
+
+func TestDiffPreservesIgnoredWeightOnPortChange(t *testing.T) {
+	server := nlbmodel.ServerGroupServer{ServerType: nlbmodel.EcsServerType, ServerId: "ecs-1", Port: 80, Weight: 0}
+	desired := server
+	desired.Port, desired.Weight = 8080, 51
+	remote := &nlbmodel.ServerGroup{Servers: []nlbmodel.ServerGroupServer{server}}
+	local := &nlbmodel.ServerGroup{IgnoreWeightUpdate: true, Servers: []nlbmodel.ServerGroupServer{desired}}
+
+	add, del, update := diff(remote, local)
+	assert.Empty(t, add)
+	assert.Empty(t, del)
+	server.Port = desired.Port
+	assert.Equal(t, []nlbmodel.ServerGroupServer{server}, update)
 }
 
 func TestPodPercentAlgorithm(t *testing.T) {

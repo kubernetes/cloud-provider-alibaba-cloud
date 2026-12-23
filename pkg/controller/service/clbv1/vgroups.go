@@ -377,6 +377,11 @@ func (mgr *VGroupManager) BatchUpdateVServerGroupBackendServers(reqCtx *svcCtx.R
 		})
 }
 
+func sameBackend(local, remote model.BackendAttribute) bool {
+	return local.ServerId == remote.ServerId && local.Port == remote.Port &&
+		(local.Type != model.ENIBackendType || local.ServerIp == remote.ServerIp)
+}
+
 func diff(remote, local model.VServerGroup) (
 	[]model.BackendAttribute, []model.BackendAttribute, []model.BackendAttribute) {
 
@@ -392,21 +397,10 @@ func diff(remote, local model.VServerGroup) (
 		}
 		found := false
 		for _, l := range local.Backends {
-			if l.Type == "eni" {
-				if r.ServerId == l.ServerId &&
-					r.ServerIp == l.ServerIp &&
-					r.Port == l.Port {
-					found = true
-					break
-				}
-			} else {
-				if r.ServerId == l.ServerId &&
-					r.Port == l.Port {
-					found = true
-					break
-				}
+			if sameBackend(l, r) {
+				found = true
+				break
 			}
-
 		}
 		if !found {
 			deletions = append(deletions, r)
@@ -416,42 +410,20 @@ func diff(remote, local model.VServerGroup) (
 	for _, l := range local.Backends {
 		found := false
 		for _, r := range remote.Backends {
-			if l.Type == "eni" {
-				if r.ServerId == l.ServerId &&
-					r.ServerIp == l.ServerIp &&
-					r.Port == l.Port {
-					found = true
-					break
-				}
-			} else {
-				if r.ServerId == l.ServerId &&
-					r.Port == l.Port {
-					found = true
-					break
-				}
+			if !sameBackend(l, r) {
+				continue
 			}
-
+			found = true
+			if local.IgnoreWeightUpdate {
+				l.Weight = r.Weight
+			}
+			if l.Weight != r.Weight || l.Description != r.Description {
+				updates = append(updates, l)
+			}
+			break
 		}
 		if !found {
 			addition = append(addition, l)
-		}
-	}
-	for _, l := range local.Backends {
-		for _, r := range remote.Backends {
-			if l.Type == "eni" {
-				if l.ServerId == r.ServerId &&
-					l.ServerIp == r.ServerIp &&
-					(l.Port != r.Port || (!local.IgnoreWeightUpdate && l.Weight != r.Weight) || l.Description != r.Description) {
-					updates = append(updates, l)
-					break
-				}
-			} else {
-				if l.ServerId == r.ServerId &&
-					(l.Port != r.Port || (!local.IgnoreWeightUpdate && l.Weight != r.Weight) || l.Description != r.Description) {
-					updates = append(updates, l)
-					break
-				}
-			}
 		}
 	}
 	return addition, deletions, updates
@@ -999,10 +971,11 @@ func podNumberAlgorithm(mode helper.TrafficPolicy, backends []model.BackendAttri
 	// LocalTrafficPolicy
 	ecsPods := make(map[string]int)
 	for _, b := range backends {
-		if b.ServerId != "" {
+		if b.Type == model.ECSBackendType && b.ServerId != "" {
 			ecsPods[b.ServerId] += 1
 		}
 	}
+	backend.ScaleLocalWeights(ecsPods)
 	for i := range backends {
 		if backends[i].Type != model.ECSBackendType {
 			backends[i].Weight = 1
@@ -1053,8 +1026,7 @@ func podPercentAlgorithm(mode helper.TrafficPolicy, backends []model.BackendAttr
 	}
 	for i := range backends {
 		if backends[i].Type != model.ECSBackendType {
-			backends[i].Weight = weight * 1 / len(backends)
-			continue
+			backends[i].Weight = weight / len(backends)
 		} else {
 			backends[i].Weight = weight * ecsPods[backends[i].ServerId] / len(backends)
 		}

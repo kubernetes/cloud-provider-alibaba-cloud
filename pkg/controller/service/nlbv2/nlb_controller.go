@@ -184,6 +184,7 @@ func (m *ReconcileNLB) reconcile(c context.Context, request reconcile.Request) (
 			return nil
 		}
 		m.logger.Error(err, "reconcile: get service failed", "service", request.NamespacedName)
+		return err
 	}
 
 	anno := &annotation.AnnotationRequest{Service: svc}

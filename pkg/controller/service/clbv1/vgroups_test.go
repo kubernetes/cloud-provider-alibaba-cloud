@@ -151,6 +151,34 @@ func TestPodNumberAlgorithm_LocalMode_WeightByPodCount(t *testing.T) {
 	assert.Equal(t, 1, result[2].Weight) // ecs-2 has 1 pod
 }
 
+func TestLocalWeightsScaleLargeNodes(t *testing.T) {
+	var backends []model.BackendAttribute
+	for id, count := range map[string]int{"large": 300, "medium": 150, "small": 1} {
+		for range count {
+			backends = append(backends, model.BackendAttribute{ServerId: id, Type: model.ECSBackendType})
+		}
+	}
+	got := make(map[string]int)
+	for _, b := range setWeightBackends(helper.LocalTrafficPolicy, backends, nil, nil) {
+		got[b.ServerId] = b.Weight
+	}
+	assert.Equal(t, map[string]int{"large": 100, "medium": 50, "small": 1}, got)
+}
+
+func TestLocalPercentWeightWithECI(t *testing.T) {
+	backends := []model.BackendAttribute{
+		{ServerId: "ecs-1", Type: model.ECSBackendType},
+		{ServerId: "eni-1", Type: model.ENIBackendType},
+	}
+	weight := 1
+	result := setWeightBackends(helper.LocalTrafficPolicy, backends, &weight, nil)
+	assert.Equal(t, 1, result[1].Weight)
+
+	weight = 0
+	result = setWeightBackends(helper.LocalTrafficPolicy, backends, &weight, nil)
+	assert.Equal(t, 0, result[1].Weight)
+}
+
 // --- buildVGroupForServicePort annotation parsing ---
 
 func TestBuildVGroupForServicePort_InvalidDefaultWeight_NotInteger(t *testing.T) {
@@ -469,6 +497,32 @@ func TestDiff(t *testing.T) {
 		assert.Equal(t, 0, len(del))
 		assert.Equal(t, 1, len(update))
 		assert.Equal(t, 50, update[0].Weight)
+	})
+
+	t.Run("changing the backend port replaces the backend without an update", func(t *testing.T) {
+		remote := model.VServerGroup{Backends: []model.BackendAttribute{{ServerId: "ecs-1", Port: 80, Weight: 50}}}
+		local := model.VServerGroup{Backends: []model.BackendAttribute{{ServerId: "ecs-1", Port: 8080, Weight: 1}}}
+
+		add, del, update := diff(remote, local)
+		assert.Equal(t, local.Backends, add)
+		assert.Equal(t, remote.Backends, del)
+		assert.Empty(t, update)
+	})
+
+	t.Run("description update preserves weight of the matching ENI port", func(t *testing.T) {
+		server := model.BackendAttribute{Type: model.ENIBackendType, ServerId: "eni-1", ServerIp: "192.168.0.1", Port: 80, Weight: 50}
+		other := server
+		other.Port, other.Weight, other.IsUserManaged = 8080, 10, true
+		desired := server
+		desired.Weight, desired.Description = 1, "new"
+		remote := model.VServerGroup{Backends: []model.BackendAttribute{other, server}}
+		local := model.VServerGroup{IgnoreWeightUpdate: true, Backends: []model.BackendAttribute{desired}}
+
+		add, del, update := diff(remote, local)
+		assert.Empty(t, add)
+		assert.Empty(t, del)
+		server.Description = desired.Description
+		assert.Equal(t, []model.BackendAttribute{server}, update)
 	})
 
 	t.Run("skip user managed", func(t *testing.T) {
