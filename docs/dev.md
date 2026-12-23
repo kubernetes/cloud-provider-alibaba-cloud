@@ -19,8 +19,8 @@ $ docker images |grep cloud-controller-manager
 
 ### UnitTest
 
-See [Testing UnitTest](https://github.com/kubernetes/cloud-provider-alibaba-cloud/tree/master/docs/testing.md)
+See [Unit tests](testing.md#unittest).
 
 ### E2ETest
 
-See [Testing E2E](https://github.com/kubernetes/cloud-provider-alibaba-cloud/tree/master/cmd/e2e/README.md)
+See [End-to-end tests](testing.md#end-to-end-tests).

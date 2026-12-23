@@ -103,11 +103,14 @@ func TestEnsureLoadbalancerDeleted(t *testing.T) {
 
 Faked SDK made unit test easier.
 
-Use ```make test``` to run unit test.
+Use `make unit-test` from the repository root to run unit tests.
 
 ### Integration Test
 
 Alibaba Cloud Controller Manager integration test is expected to follow the kubernetes testgrid rule addressed in https://github.com/kubernetes/community/pull/2224#issuecomment-395410751 for consistency.
 
-For detailed e2etest see `cmd/e2e/README.md`, [Testing E2E](https://github.com/kubernetes/cloud-provider-alibaba-cloud/tree/master/cmd/e2e/README.md)
+### End-to-end tests
+
+For setup instructions and an example, run `./hack/run-e2e.sh --help` from the repository root.
+The [test runner](../hack/run-e2e.sh) can create cloud resources.
 
