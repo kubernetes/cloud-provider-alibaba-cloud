@@ -521,6 +521,20 @@ func TestDiff(t *testing.T) {
 	}
 }
 
+func TestDiffPreservesIgnoredWeightOnPortChange(t *testing.T) {
+	server := nlbmodel.ServerGroupServer{ServerType: nlbmodel.EcsServerType, ServerId: "ecs-1", Port: 80, Weight: 0}
+	desired := server
+	desired.Port, desired.Weight = 8080, 51
+	remote := &nlbmodel.ServerGroup{Servers: []nlbmodel.ServerGroupServer{server}}
+	local := &nlbmodel.ServerGroup{IgnoreWeightUpdate: true, Servers: []nlbmodel.ServerGroupServer{desired}}
+
+	add, del, update := diff(remote, local)
+	assert.Empty(t, add)
+	assert.Empty(t, del)
+	server.Port = desired.Port
+	assert.Equal(t, []nlbmodel.ServerGroupServer{server}, update)
+}
+
 func TestPodPercentAlgorithm(t *testing.T) {
 	tests := []struct {
 		name     string

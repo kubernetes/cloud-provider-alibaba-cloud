@@ -395,6 +395,22 @@ func TestRemoveDuplicatedECS(t *testing.T) {
 }
 
 func TestDiff(t *testing.T) {
+	t.Run("description update preserves weight of the matching ENI port", func(t *testing.T) {
+		server := model.BackendAttribute{Type: model.ENIBackendType, ServerId: "eni-1", ServerIp: "192.168.0.1", Port: 80, Weight: 50}
+		other := server
+		other.Port, other.Weight, other.IsUserManaged = 8080, 10, true
+		desired := server
+		desired.Weight, desired.Description = 1, "new"
+		remote := model.VServerGroup{Backends: []model.BackendAttribute{other, server}}
+		local := model.VServerGroup{IgnoreWeightUpdate: true, Backends: []model.BackendAttribute{desired}}
+
+		add, del, update := diff(remote, local)
+		assert.Empty(t, add)
+		assert.Empty(t, del)
+		server.Description = desired.Description
+		assert.Equal(t, []model.BackendAttribute{server}, update)
+	})
+
 	t.Run("all same", func(t *testing.T) {
 		remote := model.VServerGroup{
 			Backends: []model.BackendAttribute{

@@ -438,6 +438,13 @@ func diff(remote, local model.VServerGroup) (
 	}
 	for _, l := range local.Backends {
 		for _, r := range remote.Backends {
+			if local.IgnoreWeightUpdate {
+				// A different port may have its own manually assigned weight.
+				if l.Port != r.Port {
+					continue
+				}
+				l.Weight = r.Weight
+			}
 			if l.Type == "eni" {
 				if l.ServerId == r.ServerId &&
 					l.ServerIp == r.ServerIp &&
