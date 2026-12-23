@@ -153,6 +153,20 @@ func TestPodNumberAlgorithm_LocalMode_WeightByPodCount(t *testing.T) {
 
 // --- buildVGroupForServicePort annotation parsing ---
 
+func TestLocalWeightsScaleLargeNodes(t *testing.T) {
+	var backends []model.BackendAttribute
+	for id, count := range map[string]int{"large": 300, "medium": 150, "small": 1} {
+		for range count {
+			backends = append(backends, model.BackendAttribute{ServerId: id, Type: model.ECSBackendType})
+		}
+	}
+	got := make(map[string]int)
+	for _, b := range setWeightBackends(helper.LocalTrafficPolicy, backends, nil, nil) {
+		got[b.ServerId] = b.Weight
+	}
+	assert.Equal(t, map[string]int{"large": 100, "medium": 50, "small": 1}, got)
+}
+
 func TestBuildVGroupForServicePort_InvalidDefaultWeight_NotInteger(t *testing.T) {
 	svc := getDefaultService()
 	svc.Annotations[annotation.Annotation(annotation.DefaultWeight)] = "abc"
