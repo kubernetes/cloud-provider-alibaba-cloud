@@ -82,6 +82,7 @@ func TestReconcileNLB_reconcileDeleteNLB(t *testing.T) {
 
 func TestReconcileNLB_ServiceGetTimeout(t *testing.T) {
 	recon := &ReconcileNLB{
+		record: record.NewFakeRecorder(1),
 		kubeClient: fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
 			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
 				return context.DeadlineExceeded
