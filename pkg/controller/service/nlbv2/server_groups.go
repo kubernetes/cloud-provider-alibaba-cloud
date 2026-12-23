@@ -1369,7 +1369,10 @@ func diff(remote, local *nlbmodel.ServerGroup) (
 	for _, l := range local.Servers {
 		for _, r := range remote.Servers {
 			if isServerEqual(l, r) {
-				if l.Port != r.Port || (!local.IgnoreWeightUpdate && l.Weight != r.Weight) || l.Description != r.Description {
+				if local.IgnoreWeightUpdate {
+					l.Weight = r.Weight
+				}
+				if l.Port != r.Port || l.Weight != r.Weight || l.Description != r.Description {
 					updates = append(updates, l)
 				}
 			}
