@@ -441,13 +441,13 @@ func diff(remote, local model.VServerGroup) (
 			if l.Type == "eni" {
 				if l.ServerId == r.ServerId &&
 					l.ServerIp == r.ServerIp &&
-					(l.Port != r.Port || (!local.IgnoreWeightUpdate && l.Weight != r.Weight) || l.Description != r.Description) {
+					l.Port == r.Port && ((!local.IgnoreWeightUpdate && l.Weight != r.Weight) || l.Description != r.Description) {
 					updates = append(updates, l)
 					break
 				}
 			} else {
 				if l.ServerId == r.ServerId &&
-					(l.Port != r.Port || (!local.IgnoreWeightUpdate && l.Weight != r.Weight) || l.Description != r.Description) {
+					l.Port == r.Port && ((!local.IgnoreWeightUpdate && l.Weight != r.Weight) || l.Description != r.Description) {
 					updates = append(updates, l)
 					break
 				}

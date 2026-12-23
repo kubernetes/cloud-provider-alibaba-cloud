@@ -471,6 +471,16 @@ func TestDiff(t *testing.T) {
 		assert.Equal(t, 50, update[0].Weight)
 	})
 
+	t.Run("changing the backend port replaces the backend without an update", func(t *testing.T) {
+		remote := model.VServerGroup{Backends: []model.BackendAttribute{{ServerId: "ecs-1", Port: 80, Weight: 50}}}
+		local := model.VServerGroup{Backends: []model.BackendAttribute{{ServerId: "ecs-1", Port: 8080, Weight: 1}}}
+
+		add, del, update := diff(remote, local)
+		assert.Equal(t, local.Backends, add)
+		assert.Equal(t, remote.Backends, del)
+		assert.Empty(t, update)
+	})
+
 	t.Run("skip user managed", func(t *testing.T) {
 		remote := model.VServerGroup{
 			Backends: []model.BackendAttribute{
