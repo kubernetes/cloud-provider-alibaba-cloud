@@ -305,6 +305,23 @@ func Batch[T any](target []T, batchSize int, f Func[T]) error {
 	return utilerrors.NewAggregate(errs)
 }
 
+// ScaleLocalWeights converts per-node pod counts to backend weights in place.
+// Keep the counts unless a node exceeds the CLB/NLB limit, then scale all
+// nodes proportionally and round to the nearest positive weight.
+func ScaleLocalWeights(weights map[string]int) {
+	const limit = 100
+	largest := 0
+	for _, count := range weights {
+		largest = max(largest, count)
+	}
+	if largest <= limit {
+		return
+	}
+	for id, count := range weights {
+		weights[id] = max(1, (count*limit+largest/2)/largest)
+	}
+}
+
 func IsGracefulShutdownEnabled(reqCtx *svcCtx.RequestContext, trafficPolicy helper.TrafficPolicy) bool {
 	if trafficPolicy != helper.ENITrafficPolicy {
 		return false

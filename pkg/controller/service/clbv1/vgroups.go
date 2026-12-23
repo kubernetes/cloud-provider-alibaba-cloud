@@ -999,10 +999,11 @@ func podNumberAlgorithm(mode helper.TrafficPolicy, backends []model.BackendAttri
 	// LocalTrafficPolicy
 	ecsPods := make(map[string]int)
 	for _, b := range backends {
-		if b.ServerId != "" {
+		if b.Type == model.ECSBackendType && b.ServerId != "" {
 			ecsPods[b.ServerId] += 1
 		}
 	}
+	backend.ScaleLocalWeights(ecsPods)
 	for i := range backends {
 		if backends[i].Type != model.ECSBackendType {
 			backends[i].Weight = 1

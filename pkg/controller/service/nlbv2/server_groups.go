@@ -1101,17 +1101,18 @@ func podNumberAlgorithm(mode helper.TrafficPolicy, backends []nlbmodel.ServerGro
 	}
 
 	// LocalTrafficPolicy
-	ecsPods := make(map[string]int32)
+	ecsPods := make(map[string]int)
 	for _, b := range backends {
-		if b.ServerId != "" {
+		if b.ServerType == nlbmodel.EcsServerType && b.ServerId != "" {
 			ecsPods[b.ServerId] += 1
 		}
 	}
+	reconbackend.ScaleLocalWeights(ecsPods)
 	for i := range backends {
 		if backends[i].ServerType != nlbmodel.EcsServerType {
 			backends[i].Weight = 1
 		} else {
-			backends[i].Weight = ecsPods[backends[i].ServerId]
+			backends[i].Weight = int32(ecsPods[backends[i].ServerId])
 		}
 	}
 	return backends

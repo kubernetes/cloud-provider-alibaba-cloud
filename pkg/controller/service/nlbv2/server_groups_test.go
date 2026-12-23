@@ -102,6 +102,20 @@ func TestNLBPodNumberAlgorithm_LocalMode_WeightByPodCount(t *testing.T) {
 	assert.Equal(t, int32(1), result[2].Weight) // ecs-2 has 1 pod
 }
 
+func TestNLBLocalWeightsScaleLargeNodes(t *testing.T) {
+	var backends []nlbmodel.ServerGroupServer
+	for id, count := range map[string]int{"large": 101, "medium": 51, "small": 1} {
+		for range count {
+			backends = append(backends, nlbmodel.ServerGroupServer{ServerId: id, ServerType: nlbmodel.EcsServerType})
+		}
+	}
+	got := make(map[string]int32)
+	for _, b := range setWeightBackends(helper.LocalTrafficPolicy, backends, nil, nil) {
+		got[b.ServerId] = b.Weight
+	}
+	assert.Equal(t, map[string]int32{"large": 100, "medium": 50, "small": 1}, got)
+}
+
 // --- setServerGroupAttributeFromAnno ---
 
 func TestSetServerGroupAttributeFromAnno_ValidDefaultWeight(t *testing.T) {
