@@ -4,10 +4,15 @@ package client
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"github.com/alibabacloud-go/darabonba-openapi/v2/internal/useragent"
 
 	spi "github.com/alibabacloud-go/alibabacloud-gateway-spi/client"
 	openapiutil "github.com/alibabacloud-go/darabonba-openapi/v2/utils"
+	websocketutils "github.com/alibabacloud-go/darabonba-openapi/v2/websocketUtils"
 	"github.com/alibabacloud-go/tea/dara"
+	credential "github.com/aliyun/credentials-go/credentials"
 )
 
 // Description:
@@ -32,6 +37,10 @@ import (
 //
 // @return the response
 func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, version *string, protocol *string, method *string, authType *string, bodyType *string, request *openapiutil.OpenApiRequest, runtime *dara.RuntimeOptions) (_result map[string]interface{}, _err error) {
+	requestEndpoint, endpointErr := client.endpointForRequest(request)
+	if endpointErr != nil {
+		return nil, endpointErr
+	}
 	_runtime := dara.NewRuntimeObject(map[string]interface{}{
 		"key":            dara.ToString(dara.Default(dara.StringValue(runtime.Key), dara.StringValue(client.Key))),
 		"cert":           dara.ToString(dara.Default(dara.StringValue(runtime.Cert), dara.StringValue(client.Cert))),
@@ -44,6 +53,7 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 		"socks5Proxy":    dara.ToString(dara.Default(dara.StringValue(runtime.Socks5Proxy), dara.StringValue(client.Socks5Proxy))),
 		"socks5NetWork":  dara.ToString(dara.Default(dara.StringValue(runtime.Socks5NetWork), dara.StringValue(client.Socks5NetWork))),
 		"maxIdleConns":   dara.ForceInt(dara.Default(dara.IntValue(runtime.MaxIdleConns), dara.IntValue(client.MaxIdleConns))),
+		"ipv4Only":       dara.BoolValue(client.Ipv4Only),
 		"retryOptions":   client.RetryOptions,
 		"ignoreSSL":      dara.BoolValue(runtime.IgnoreSSL),
 		"httpClient":     client.HttpClient,
@@ -122,24 +132,23 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 		if dara.IsNil(headers) {
 			// endpoint is setted in product client
 			request_.Headers = dara.Merge(map[string]*string{
-				"host":          client.Endpoint,
+				"host":          requestEndpoint,
 				"x-acs-version": version,
 				"x-acs-action":  action,
-				"user-agent":    openapiutil.GetUserAgent(client.UserAgent),
 			}, globalHeaders,
 				extendsHeaders,
 				request.Headers)
 		} else {
 			request_.Headers = dara.Merge(map[string]*string{
-				"host":          client.Endpoint,
+				"host":          requestEndpoint,
 				"x-acs-version": version,
 				"x-acs-action":  action,
-				"user-agent":    openapiutil.GetUserAgent(client.UserAgent),
 			}, globalHeaders,
 				extendsHeaders,
 				request.Headers,
 				headers)
 		}
+		openapiutil.ApplyRetryHeaders(request_.Headers, retryPolicyContext.RetriesAttempted, _backoffDelayTime)
 
 		if !dara.IsNil(request.Body) {
 			m := dara.ToMap(request.Body)
@@ -148,6 +157,7 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 			request_.Headers["content-type"] = dara.String("application/x-www-form-urlencoded")
 		}
 
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(authType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -172,6 +182,7 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -208,7 +219,8 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 
 		}
 
-		response_, _err := dara.DoRequestWithCtx(ctx, request_, _runtime)
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
@@ -266,6 +278,10 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 //
 // @return the response
 func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, version *string, protocol *string, method *string, authType *string, pathname *string, bodyType *string, request *openapiutil.OpenApiRequest, runtime *dara.RuntimeOptions) (_result map[string]interface{}, _err error) {
+	requestEndpoint, endpointErr := client.endpointForRequest(request)
+	if endpointErr != nil {
+		return nil, endpointErr
+	}
 	_runtime := dara.NewRuntimeObject(map[string]interface{}{
 		"key":            dara.ToString(dara.Default(dara.StringValue(runtime.Key), dara.StringValue(client.Key))),
 		"cert":           dara.ToString(dara.Default(dara.StringValue(runtime.Cert), dara.StringValue(client.Cert))),
@@ -278,6 +294,7 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 		"socks5Proxy":    dara.ToString(dara.Default(dara.StringValue(runtime.Socks5Proxy), dara.StringValue(client.Socks5Proxy))),
 		"socks5NetWork":  dara.ToString(dara.Default(dara.StringValue(runtime.Socks5NetWork), dara.StringValue(client.Socks5NetWork))),
 		"maxIdleConns":   dara.ForceInt(dara.Default(dara.IntValue(runtime.MaxIdleConns), dara.IntValue(client.MaxIdleConns))),
+		"ipv4Only":       dara.BoolValue(client.Ipv4Only),
 		"retryOptions":   client.RetryOptions,
 		"ignoreSSL":      dara.BoolValue(runtime.IgnoreSSL),
 		"httpClient":     client.HttpClient,
@@ -333,17 +350,17 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 
 		request_.Headers = dara.Merge(map[string]*string{
 			"date":                    openapiutil.GetDateUTCString(),
-			"host":                    client.Endpoint,
+			"host":                    requestEndpoint,
 			"accept":                  dara.String("application/json"),
 			"x-acs-signature-nonce":   openapiutil.GetNonce(),
 			"x-acs-signature-method":  dara.String("HMAC-SHA1"),
 			"x-acs-signature-version": dara.String("1.0"),
 			"x-acs-version":           version,
 			"x-acs-action":            action,
-			"user-agent":              openapiutil.GetUserAgent(client.UserAgent),
 		}, globalHeaders,
 			extendsHeaders,
 			request.Headers)
+		openapiutil.ApplyRetryHeaders(request_.Headers, retryPolicyContext.RetriesAttempted, _backoffDelayTime)
 		if !dara.IsNil(request.Body) {
 			request_.Body = dara.ToReader(dara.Stringify(request.Body))
 			request_.Headers["content-type"] = dara.String("application/json; charset=utf-8")
@@ -356,6 +373,7 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 				request.Query)
 		}
 
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(authType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -380,6 +398,7 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -408,7 +427,8 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 
 		}
 
-		response_, _err := dara.DoRequestWithCtx(ctx, request_, _runtime)
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
@@ -466,6 +486,10 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 //
 // @return the response
 func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *string, version *string, protocol *string, method *string, authType *string, pathname *string, bodyType *string, request *openapiutil.OpenApiRequest, runtime *dara.RuntimeOptions) (_result map[string]interface{}, _err error) {
+	requestEndpoint, endpointErr := client.endpointForRequest(request)
+	if endpointErr != nil {
+		return nil, endpointErr
+	}
 	_runtime := dara.NewRuntimeObject(map[string]interface{}{
 		"key":            dara.ToString(dara.Default(dara.StringValue(runtime.Key), dara.StringValue(client.Key))),
 		"cert":           dara.ToString(dara.Default(dara.StringValue(runtime.Cert), dara.StringValue(client.Cert))),
@@ -478,6 +502,7 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 		"socks5Proxy":    dara.ToString(dara.Default(dara.StringValue(runtime.Socks5Proxy), dara.StringValue(client.Socks5Proxy))),
 		"socks5NetWork":  dara.ToString(dara.Default(dara.StringValue(runtime.Socks5NetWork), dara.StringValue(client.Socks5NetWork))),
 		"maxIdleConns":   dara.ForceInt(dara.Default(dara.IntValue(runtime.MaxIdleConns), dara.IntValue(client.MaxIdleConns))),
+		"ipv4Only":       dara.BoolValue(client.Ipv4Only),
 		"retryOptions":   client.RetryOptions,
 		"ignoreSSL":      dara.BoolValue(runtime.IgnoreSSL),
 		"httpClient":     client.HttpClient,
@@ -533,17 +558,17 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 
 		request_.Headers = dara.Merge(map[string]*string{
 			"date":                    openapiutil.GetDateUTCString(),
-			"host":                    client.Endpoint,
+			"host":                    requestEndpoint,
 			"accept":                  dara.String("application/json"),
 			"x-acs-signature-nonce":   openapiutil.GetNonce(),
 			"x-acs-signature-method":  dara.String("HMAC-SHA1"),
 			"x-acs-signature-version": dara.String("1.0"),
 			"x-acs-version":           version,
 			"x-acs-action":            action,
-			"user-agent":              openapiutil.GetUserAgent(client.UserAgent),
 		}, globalHeaders,
 			extendsHeaders,
 			request.Headers)
+		openapiutil.ApplyRetryHeaders(request_.Headers, retryPolicyContext.RetriesAttempted, _backoffDelayTime)
 		if !dara.IsNil(request.Body) {
 			m := dara.ToMap(request.Body)
 			request_.Body = dara.ToReader(openapiutil.ToForm(m))
@@ -557,6 +582,7 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 				request.Query)
 		}
 
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(authType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -581,6 +607,7 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -609,7 +636,8 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 
 		}
 
-		response_, _err := dara.DoRequestWithCtx(ctx, request_, _runtime)
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
@@ -665,6 +693,10 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 //
 // @return the response
 func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.Params, request *openapiutil.OpenApiRequest, runtime *dara.RuntimeOptions) (_result map[string]interface{}, _err error) {
+	requestEndpoint, endpointErr := client.endpointForRequest(request)
+	if endpointErr != nil {
+		return nil, endpointErr
+	}
 	_runtime := dara.NewRuntimeObject(map[string]interface{}{
 		"key":            dara.ToString(dara.Default(dara.StringValue(runtime.Key), dara.StringValue(client.Key))),
 		"cert":           dara.ToString(dara.Default(dara.StringValue(runtime.Cert), dara.StringValue(client.Cert))),
@@ -677,11 +709,68 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 		"socks5Proxy":    dara.ToString(dara.Default(dara.StringValue(runtime.Socks5Proxy), dara.StringValue(client.Socks5Proxy))),
 		"socks5NetWork":  dara.ToString(dara.Default(dara.StringValue(runtime.Socks5NetWork), dara.StringValue(client.Socks5NetWork))),
 		"maxIdleConns":   dara.ForceInt(dara.Default(dara.IntValue(runtime.MaxIdleConns), dara.IntValue(client.MaxIdleConns))),
+		"ipv4Only":       dara.BoolValue(client.Ipv4Only),
 		"retryOptions":   client.RetryOptions,
 		"ignoreSSL":      dara.BoolValue(runtime.IgnoreSSL),
 		"httpClient":     client.HttpClient,
 		"tlsMinVersion":  dara.StringValue(client.TlsMinVersion),
 	})
+
+	protocol := dara.StringValue(params.Protocol)
+	isWebSocket := false
+	var wsHandler dara.WebSocketHandler
+	if protocol == "ws" || protocol == "wss" {
+		isWebSocket = true
+	}
+	if isWebSocket {
+		websocketSubProtocol := dara.StringValue(params.WebsocketSubProtocol)
+		if websocketSubProtocol == "" {
+			return nil, errors.New("websocketSubProtocol is required: please set it in params.WebsocketSubProtocol")
+		}
+		if websocketSubProtocol != websocketutils.SubProtocolAWAP && websocketSubProtocol != websocketutils.SubProtocolGeneral {
+			return nil, fmt.Errorf("websocketSubProtocol must be 'awap' or 'general', got: %s", websocketSubProtocol)
+		}
+		if request.Headers == nil {
+			request.Headers = make(map[string]*string)
+		}
+		request.Headers["sec-websocket-protocol"] = dara.String(websocketSubProtocol)
+
+		if runtimeHandler := dara.GetWebSocketHandler(runtime); runtimeHandler != nil {
+			wsHandler = runtimeHandler
+		}
+
+		if wsHandler == nil {
+			_err = errors.New("WebSocketHandler is required: please set it in runtime.WebSocketHandler")
+			return nil, _err
+		}
+		_runtime = dara.NewRuntimeObject(map[string]interface{}{
+			"key":                        dara.ToString(dara.Default(dara.StringValue(runtime.Key), dara.StringValue(client.Key))),
+			"cert":                       dara.ToString(dara.Default(dara.StringValue(runtime.Cert), dara.StringValue(client.Cert))),
+			"ca":                         dara.ToString(dara.Default(dara.StringValue(runtime.Ca), dara.StringValue(client.Ca))),
+			"readTimeout":                dara.ForceInt(dara.Default(dara.IntValue(runtime.ReadTimeout), dara.IntValue(client.ReadTimeout))),
+			"connectTimeout":             dara.ForceInt(dara.Default(dara.IntValue(runtime.ConnectTimeout), dara.IntValue(client.ConnectTimeout))),
+			"httpProxy":                  dara.ToString(dara.Default(dara.StringValue(runtime.HttpProxy), dara.StringValue(client.HttpProxy))),
+			"httpsProxy":                 dara.ToString(dara.Default(dara.StringValue(runtime.HttpsProxy), dara.StringValue(client.HttpsProxy))),
+			"noProxy":                    dara.ToString(dara.Default(dara.StringValue(runtime.NoProxy), dara.StringValue(client.NoProxy))),
+			"socks5Proxy":                dara.ToString(dara.Default(dara.StringValue(runtime.Socks5Proxy), dara.StringValue(client.Socks5Proxy))),
+			"socks5NetWork":              dara.ToString(dara.Default(dara.StringValue(runtime.Socks5NetWork), dara.StringValue(client.Socks5NetWork))),
+			"maxIdleConns":               dara.ForceInt(dara.Default(dara.IntValue(runtime.MaxIdleConns), dara.IntValue(client.MaxIdleConns))),
+			"ipv4Only":                   dara.BoolValue(client.Ipv4Only),
+			"retryOptions":               client.RetryOptions,
+			"ignoreSSL":                  dara.BoolValue(runtime.IgnoreSSL),
+			"httpClient":                 client.HttpClient,
+			"tlsMinVersion":              dara.StringValue(client.TlsMinVersion),
+			"webSocketPingInterval":      dara.IntValue(dara.GetWebSocketPingInterval(runtime)),
+			"webSocketPongTimeout":       dara.IntValue(dara.GetWebSocketPongTimeout(runtime)),
+			"webSocketEnableReconnect":   dara.BoolValue(dara.GetWebSocketEnableReconnect(runtime)),
+			"webSocketReconnectInterval": dara.IntValue(dara.GetWebSocketReconnectInterval(runtime)),
+			"webSocketMaxReconnectTimes": dara.IntValue(dara.GetWebSocketMaxReconnectTimes(runtime)),
+			"webSocketWriteTimeout":      dara.IntValue(dara.GetWebSocketWriteTimeout(runtime)),
+			"webSocketHandshakeTimeout":  dara.IntValue(dara.GetWebSocketHandshakeTimeout(runtime)),
+			"webSocketHandler":           wsHandler,
+			"websocketSubProtocol":       params.WebsocketSubProtocol,
+		})
+	}
 
 	var retryPolicyContext *dara.RetryPolicyContext
 	var request_ *dara.Request
@@ -735,10 +824,9 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 			request.Query)
 		// endpoint is setted in product client
 		request_.Headers = dara.Merge(map[string]*string{
-			"host":                  client.Endpoint,
+			"host":                  requestEndpoint,
 			"x-acs-version":         params.Version,
 			"x-acs-action":          params.Action,
-			"user-agent":            openapiutil.GetUserAgent(client.UserAgent),
 			"x-acs-date":            openapiutil.GetTimestamp(),
 			"x-acs-signature-nonce": openapiutil.GetNonce(),
 			"accept":                dara.String("application/json"),
@@ -765,6 +853,7 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 			}
 
 		}
+		openapiutil.ApplyRetryHeaders(request_.Headers, retryPolicyContext.RetriesAttempted, _backoffDelayTime)
 
 		signatureAlgorithm := dara.ToString(dara.Default(dara.StringValue(client.SignatureAlgorithm), "ACS3-HMAC-SHA256"))
 		hashedRequestPayload := openapiutil.Hash(dara.BytesFromString("", "utf-8"), dara.String(signatureAlgorithm))
@@ -809,6 +898,7 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 		}
 
 		request_.Headers["x-acs-content-sha256"] = dara.String(hex.EncodeToString(hashedRequestPayload))
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(params.AuthType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -833,6 +923,7 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -863,32 +954,64 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 				request_.Headers["Authorization"] = openapiutil.GetAuthorization(request_, dara.String(signatureAlgorithm), dara.String(hex.EncodeToString(hashedRequestPayload)), dara.String(accessKeyId), dara.String(accessKeySecret))
 			}
 
+		} else {
+			if dara.StringValue(params.Style) == "RPC" {
+				request_.Query["Format"] = dara.String("json")
+			}
 		}
 
-		response_, _err := dara.DoRequestWithCtx(ctx, request_, _runtime)
-		if _err != nil {
-			retriesAttempted++
-			retryPolicyContext = &dara.RetryPolicyContext{
-				RetriesAttempted: retriesAttempted,
-				HttpRequest:      request_,
-				HttpResponse:     response_,
-				Exception:        _err,
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		if isWebSocket {
+			streamHandler := &websocketutils.StreamHandler{
+				UserHandler: wsHandler,
+				SubProtocol: dara.StringValue(dara.GetWebsocketSubProtocol(_runtime)),
 			}
-			_resultErr = _err
-			continue
-		}
+			originHandler := _runtime.WebSocketHandler
+			_runtime.WebSocketHandler = streamHandler
+			wsClient, response_, _err := dara.NewWebSocketClientAndConnectWithContext(ctx, request_, _runtime)
+			_runtime.WebSocketHandler = originHandler
+			if _err != nil {
+				retriesAttempted++
+				retryPolicyContext = &dara.RetryPolicyContext{
+					RetriesAttempted: retriesAttempted,
+					HttpRequest:      request_,
+					HttpResponse:     response_,
+					Exception:        _err,
+				}
+				_resultErr = _err
+				continue
+			}
 
-		_result, _err = doRequestWithCtx_opResponse(response_, client, params)
-		if _err != nil {
-			retriesAttempted++
-			retryPolicyContext = &dara.RetryPolicyContext{
-				RetriesAttempted: retriesAttempted,
-				HttpRequest:      request_,
-				HttpResponse:     response_,
-				Exception:        _err,
+			wsClientObj := websocketutils.NewWebSocketClient(wsClient, response_)
+			streamHandler.Client = wsClientObj
+			_result["webSocketClient"] = wsClientObj
+
+		} else {
+			response_, _err := dara.DoRequestWithCtx(ctx, request_, _runtime)
+			if _err != nil {
+				retriesAttempted++
+				retryPolicyContext = &dara.RetryPolicyContext{
+					RetriesAttempted: retriesAttempted,
+					HttpRequest:      request_,
+					HttpResponse:     response_,
+					Exception:        _err,
+				}
+				_resultErr = _err
+				continue
 			}
-			_resultErr = _err
-			continue
+
+			_result, _err = doRequestWithCtx_opResponse(response_, client, params)
+			if _err != nil {
+				retriesAttempted++
+				retryPolicyContext = &dara.RetryPolicyContext{
+					RetriesAttempted: retriesAttempted,
+					HttpRequest:      request_,
+					HttpResponse:     response_,
+					Exception:        _err,
+				}
+				_resultErr = _err
+				continue
+			}
 		}
 
 		return _result, _err
@@ -921,6 +1044,10 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 //
 // @return the response
 func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Params, request *openapiutil.OpenApiRequest, runtime *dara.RuntimeOptions) (_result map[string]interface{}, _err error) {
+	requestEndpoint, endpointErr := client.endpointForRequest(request)
+	if endpointErr != nil {
+		return nil, endpointErr
+	}
 	_runtime := dara.NewRuntimeObject(map[string]interface{}{
 		"key":            dara.ToString(dara.Default(dara.StringValue(runtime.Key), dara.StringValue(client.Key))),
 		"cert":           dara.ToString(dara.Default(dara.StringValue(runtime.Cert), dara.StringValue(client.Cert))),
@@ -933,6 +1060,7 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 		"socks5Proxy":    dara.ToString(dara.Default(dara.StringValue(runtime.Socks5Proxy), dara.StringValue(client.Socks5Proxy))),
 		"socks5NetWork":  dara.ToString(dara.Default(dara.StringValue(runtime.Socks5NetWork), dara.StringValue(client.Socks5NetWork))),
 		"maxIdleConns":   dara.ForceInt(dara.Default(dara.IntValue(runtime.MaxIdleConns), dara.IntValue(client.MaxIdleConns))),
+		"ipv4Only":       dara.BoolValue(client.Ipv4Only),
 		"retryOptions":   client.RetryOptions,
 		"ignoreSSL":      dara.BoolValue(runtime.IgnoreSSL),
 		"httpClient":     client.HttpClient,
@@ -998,14 +1126,27 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 
 		}
 
+		mergedHeaders := dara.Merge(globalHeaders,
+			extendsHeaders,
+			request.Headers,
+			headers)
+		uaCredential, _err := useragent.CredentialSnapshot(client.Credential, params.AuthType)
+		if _err != nil {
+			retriesAttempted++
+			retryPolicyContext = &dara.RetryPolicyContext{
+				RetriesAttempted: retriesAttempted,
+				HttpRequest:      request_,
+				HttpResponse:     response_,
+				Exception:        _err,
+			}
+			_resultErr = _err
+			continue
+		}
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(mergedHeaders, client.UserAgent, client.DisableSdkUserAgentInsights,
+			dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredential), useragent.CredentialModelPath(uaCredential))
 		requestContext := &spi.InterceptorContextRequest{
-			Headers: dara.Merge(globalHeaders,
-				extendsHeaders,
-				request.Headers,
-				headers),
-			Query: dara.Merge(globalQueries,
-				extendsQueries,
-				request.Query),
+			Headers:            mergedHeaders,
+			Query:              dara.Merge(globalQueries, extendsQueries, request.Query),
 			Body:               request.Body,
 			Stream:             request.Stream,
 			HostMap:            request.HostMap,
@@ -1019,14 +1160,14 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 			BodyType:           params.BodyType,
 			ReqBodyType:        params.ReqBodyType,
 			Style:              params.Style,
-			Credential:         client.Credential,
+			Credential:         uaCredential,
 			SignatureVersion:   client.SignatureVersion,
 			SignatureAlgorithm: client.SignatureAlgorithm,
-			UserAgent:          openapiutil.GetUserAgent(client.UserAgent),
+			UserAgent:          mergedHeaders["user-agent"],
 		}
 		configurationContext := &spi.InterceptorContextConfiguration{
 			RegionId:     client.RegionId,
-			Endpoint:     dara.String(dara.ToString(dara.Default(dara.StringValue(request.EndpointOverride), dara.StringValue(client.Endpoint)))),
+			Endpoint:     requestEndpoint,
 			EndpointRule: client.EndpointRule,
 			EndpointMap:  client.EndpointMap,
 			EndpointType: client.EndpointType,
@@ -1037,10 +1178,7 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 			Request:       requestContext,
 			Configuration: configurationContext,
 		}
-		attributeMap := &spi.AttributeMap{}
-		if !dara.IsNil(client.AttributeMap) {
-			attributeMap = client.AttributeMap
-		}
+		attributeMap := client.attributeMapWithEndpointSuffix()
 
 		// 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
 		_err = client.Spi.ModifyConfiguration(interceptorContext, attributeMap)
@@ -1076,7 +1214,8 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 		request_.Query = interceptorContext.Request.Query
 		request_.Body = interceptorContext.Request.Stream
 		request_.Headers = interceptorContext.Request.Headers
-		response_, _err := dara.DoRequestWithCtx(ctx, request_, _runtime)
+
+		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
@@ -1109,12 +1248,12 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 			continue
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		resp := map[string]interface{}{
 			"headers":    interceptorContext.Response.Headers,
 			"statusCode": dara.IntValue(interceptorContext.Response.StatusCode),
 			"body":       interceptorContext.Response.DeserializedBody,
-		}, &_result)
-
+		}
+		_result = resp
 		return _result, _err
 	}
 	if dara.BoolValue(client.DisableSDKError) != true {
@@ -1126,6 +1265,11 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil.Params, request *openapiutil.OpenApiRequest, runtime *dara.RuntimeOptions, _yield chan *SSEResponse, _yieldErr chan error) {
 	defer close(_yield)
 	defer close(_yieldErr)
+	requestEndpoint, endpointErr := client.endpointForRequest(request)
+	if endpointErr != nil {
+		_yieldErr <- endpointErr
+		return
+	}
 	_runtime := dara.NewRuntimeObject(map[string]interface{}{
 		"key":            dara.ToString(dara.Default(dara.StringValue(runtime.Key), dara.StringValue(client.Key))),
 		"cert":           dara.ToString(dara.Default(dara.StringValue(runtime.Cert), dara.StringValue(client.Cert))),
@@ -1138,6 +1282,7 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 		"socks5Proxy":    dara.ToString(dara.Default(dara.StringValue(runtime.Socks5Proxy), dara.StringValue(client.Socks5Proxy))),
 		"socks5NetWork":  dara.ToString(dara.Default(dara.StringValue(runtime.Socks5NetWork), dara.StringValue(client.Socks5NetWork))),
 		"maxIdleConns":   dara.ForceInt(dara.Default(dara.IntValue(runtime.MaxIdleConns), dara.IntValue(client.MaxIdleConns))),
+		"ipv4Only":       dara.BoolValue(client.Ipv4Only),
 		"retryOptions":   client.RetryOptions,
 		"ignoreSSL":      dara.BoolValue(runtime.IgnoreSSL),
 		"httpClient":     client.HttpClient,
@@ -1148,6 +1293,7 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 	var request_ *dara.Request
 	var response_ *dara.Response
 	var _resultErr error
+	var _err error
 	retriesAttempted := int(0)
 	retryPolicyContext = &dara.RetryPolicyContext{
 		RetriesAttempted: retriesAttempted,
@@ -1195,10 +1341,9 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 			request.Query)
 		// endpoint is setted in product client
 		request_.Headers = dara.Merge(map[string]*string{
-			"host":                  client.Endpoint,
+			"host":                  requestEndpoint,
 			"x-acs-version":         params.Version,
 			"x-acs-action":          params.Action,
-			"user-agent":            openapiutil.GetUserAgent(client.UserAgent),
 			"x-acs-date":            openapiutil.GetTimestamp(),
 			"x-acs-signature-nonce": openapiutil.GetNonce(),
 			"accept":                dara.String("application/json"),
@@ -1225,6 +1370,7 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 			}
 
 		}
+		openapiutil.ApplyRetryHeaders(request_.Headers, retryPolicyContext.RetriesAttempted, _backoffDelayTime)
 
 		signatureAlgorithm := dara.ToString(dara.Default(dara.StringValue(client.SignatureAlgorithm), "ACS3-HMAC-SHA256"))
 		hashedRequestPayload := openapiutil.Hash(dara.BytesFromString("", "utf-8"), dara.String(signatureAlgorithm))
@@ -1269,6 +1415,7 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 		}
 
 		request_.Headers["x-acs-content-sha256"] = dara.String(hex.EncodeToString(hashedRequestPayload))
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(params.AuthType) != "Anonymous" {
 			credentialModel, _err := client.Credential.GetCredential()
 			if _err != nil {
@@ -1282,6 +1429,7 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -1308,7 +1456,8 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 
 		}
 
-		response_, _err := dara.DoRequestWithCtx(ctx, request_, _runtime)
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
@@ -1321,6 +1470,19 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 			continue
 		}
 		callSSEApiWithCtx_opResponse(ctx, _yield, _yieldErr, response_)
+		_err = <-_yieldErr
+		if _err != nil {
+			retriesAttempted++
+			retryPolicyContext = &dara.RetryPolicyContext{
+				RetriesAttempted: retriesAttempted,
+				HttpRequest:      request_,
+				HttpResponse:     response_,
+				Exception:        _err,
+			}
+			_resultErr = _err
+			continue
+		}
+
 		return
 	}
 	_yieldErr <- _resultErr
@@ -1388,22 +1550,26 @@ func doRPCRequestWithCtx_opResponse(response_ *dara.Response, client *Client, bo
 		err := dara.ToMap(_res)
 		requestId := dara.Default(err["RequestId"], err["requestId"])
 		code := dara.Default(err["Code"], err["code"])
-		if (dara.ToString(code) == "Throttling") || (dara.ToString(code) == "Throttling.User") || (dara.ToString(code) == "Throttling.Api") {
+		retryAfter := openapiutil.GetThrottlingTimeLeft(response_.Headers)
+		if !dara.IsNil(retryAfter) {
 			_err = &ThrottlingError{
 				StatusCode:  response_.StatusCode,
 				Code:        dara.String(dara.ToString(code)),
 				Message:     dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + dara.ToString(requestId)),
+				Detail:      dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description: dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
-				RetryAfter:  openapiutil.GetThrottlingTimeLeft(response_.Headers),
+				RetryAfter:  retryAfter,
 				Data:        err,
 				RequestId:   dara.String(dara.ToString(requestId)),
 			}
 			return _result, _err
+
 		} else if (dara.IntValue(response_.StatusCode) >= 400) && (dara.IntValue(response_.StatusCode) < 500) {
 			_err = &ClientError{
 				StatusCode:         response_.StatusCode,
 				Code:               dara.String(dara.ToString(code)),
 				Message:            dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + dara.ToString(requestId)),
+				Detail:             dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description:        dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
 				Data:               err,
 				AccessDeniedDetail: client.GetAccessDeniedDetail(err),
@@ -1415,6 +1581,7 @@ func doRPCRequestWithCtx_opResponse(response_ *dara.Response, client *Client, bo
 				StatusCode:  response_.StatusCode,
 				Code:        dara.String(dara.ToString(code)),
 				Message:     dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + dara.ToString(requestId)),
+				Detail:      dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description: dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
 				Data:        err,
 				RequestId:   dara.String(dara.ToString(requestId)),
@@ -1515,22 +1682,26 @@ func doROARequestWithCtx_opResponse(response_ *dara.Response, client *Client, bo
 		requestId := dara.ToString(dara.Default(err["RequestId"], err["requestId"]))
 		requestId = dara.ToString(dara.Default(requestId, err["requestid"]))
 		code := dara.ToString(dara.Default(err["Code"], err["code"]))
-		if (code == "Throttling") || (code == "Throttling.User") || (code == "Throttling.Api") {
+		retryAfter := openapiutil.GetThrottlingTimeLeft(response_.Headers)
+		if !dara.IsNil(retryAfter) {
 			_err = &ThrottlingError{
 				StatusCode:  response_.StatusCode,
 				Code:        dara.String(code),
 				Message:     dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + requestId),
+				Detail:      dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description: dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
-				RetryAfter:  openapiutil.GetThrottlingTimeLeft(response_.Headers),
+				RetryAfter:  retryAfter,
 				Data:        err,
 				RequestId:   dara.String(requestId),
 			}
 			return _result, _err
+
 		} else if (dara.IntValue(response_.StatusCode) >= 400) && (dara.IntValue(response_.StatusCode) < 500) {
 			_err = &ClientError{
 				StatusCode:         response_.StatusCode,
 				Code:               dara.String(code),
 				Message:            dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + requestId),
+				Detail:             dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description:        dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
 				Data:               err,
 				AccessDeniedDetail: client.GetAccessDeniedDetail(err),
@@ -1542,6 +1713,7 @@ func doROARequestWithCtx_opResponse(response_ *dara.Response, client *Client, bo
 				StatusCode:  response_.StatusCode,
 				Code:        dara.String(code),
 				Message:     dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + requestId),
+				Detail:      dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description: dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
 				Data:        err,
 				RequestId:   dara.String(requestId),
@@ -1641,22 +1813,26 @@ func doROAFormRequestWithCtx_opResponse(response_ *dara.Response, client *Client
 		err := dara.ToMap(_res)
 		requestId := dara.ToString(dara.Default(err["RequestId"], err["requestId"]))
 		code := dara.ToString(dara.Default(err["Code"], err["code"]))
-		if (code == "Throttling") || (code == "Throttling.User") || (code == "Throttling.Api") {
+		retryAfter := openapiutil.GetThrottlingTimeLeft(response_.Headers)
+		if !dara.IsNil(retryAfter) {
 			_err = &ThrottlingError{
 				StatusCode:  response_.StatusCode,
 				Code:        dara.String(code),
 				Message:     dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + requestId),
+				Detail:      dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description: dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
-				RetryAfter:  openapiutil.GetThrottlingTimeLeft(response_.Headers),
+				RetryAfter:  retryAfter,
 				Data:        err,
 				RequestId:   dara.String(requestId),
 			}
 			return _result, _err
+
 		} else if (dara.IntValue(response_.StatusCode) >= 400) && (dara.IntValue(response_.StatusCode) < 500) {
 			_err = &ClientError{
 				StatusCode:         response_.StatusCode,
 				Code:               dara.String(code),
 				Message:            dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + requestId),
+				Detail:             dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description:        dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
 				Data:               err,
 				AccessDeniedDetail: client.GetAccessDeniedDetail(err),
@@ -1668,6 +1844,7 @@ func doROAFormRequestWithCtx_opResponse(response_ *dara.Response, client *Client
 				StatusCode:  response_.StatusCode,
 				Code:        dara.String(code),
 				Message:     dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + requestId),
+				Detail:      dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description: dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
 				Data:        err,
 				RequestId:   dara.String(requestId),
@@ -1771,22 +1948,26 @@ func doRequestWithCtx_opResponse(response_ *dara.Response, client *Client, param
 
 		requestId := dara.ToString(dara.Default(err["RequestId"], err["requestId"]))
 		code := dara.ToString(dara.Default(err["Code"], err["code"]))
-		if (code == "Throttling") || (code == "Throttling.User") || (code == "Throttling.Api") {
+		retryAfter := openapiutil.GetThrottlingTimeLeft(response_.Headers)
+		if !dara.IsNil(retryAfter) {
 			_err = &ThrottlingError{
 				StatusCode:  response_.StatusCode,
 				Code:        dara.String(code),
 				Message:     dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + requestId),
+				Detail:      dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description: dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
-				RetryAfter:  openapiutil.GetThrottlingTimeLeft(response_.Headers),
+				RetryAfter:  retryAfter,
 				Data:        err,
 				RequestId:   dara.String(requestId),
 			}
 			return _result, _err
+
 		} else if (dara.IntValue(response_.StatusCode) >= 400) && (dara.IntValue(response_.StatusCode) < 500) {
 			_err = &ClientError{
 				StatusCode:         response_.StatusCode,
 				Code:               dara.String(code),
 				Message:            dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + requestId),
+				Detail:             dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description:        dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
 				Data:               err,
 				AccessDeniedDetail: client.GetAccessDeniedDetail(err),
@@ -1798,6 +1979,7 @@ func doRequestWithCtx_opResponse(response_ *dara.Response, client *Client, param
 				StatusCode:  response_.StatusCode,
 				Code:        dara.String(code),
 				Message:     dara.String("code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + requestId),
+				Detail:      dara.String(dara.ToString(dara.Default(err["Detail"], err["detail"]))),
 				Description: dara.String(dara.ToString(dara.Default(err["Description"], err["description"]))),
 				Data:        err,
 				RequestId:   dara.String(requestId),
@@ -1912,6 +2094,7 @@ func callSSEApiWithCtx_opResponse(ctx context.Context, _yield chan *SSEResponse,
 			"code":               dara.ToString(dara.Default(err["Code"], err["code"])),
 			"message":            "code: " + dara.ToString(dara.IntValue(response_.StatusCode)) + ", " + dara.ToString(dara.Default(err["Message"], err["message"])) + " request id: " + dara.ToString(dara.Default(err["RequestId"], err["requestId"])),
 			"data":               err,
+			"detail":             dara.ToString(dara.Default(err["Detail"], err["detail"])),
 			"description":        dara.ToString(dara.Default(err["Description"], err["description"])),
 			"accessDeniedDetail": dara.Default(err["AccessDeniedDetail"], err["accessDeniedDetail"]),
 		})

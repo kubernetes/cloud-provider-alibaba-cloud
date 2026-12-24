@@ -94,6 +94,8 @@ type iConfig interface {
 	GetUserAgent() *string
 	SetSuffix(v string) *Config
 	GetSuffix() *string
+	SetEndpointSuffix(v string) *Config
+	GetEndpointSuffix() *string
 	SetSocks5Proxy(v string) *Config
 	GetSocks5Proxy() *string
 	SetSocks5NetWork(v string) *Config
@@ -102,6 +104,8 @@ type iConfig interface {
 	GetEndpointType() *string
 	SetOpenPlatformEndpoint(v string) *Config
 	GetOpenPlatformEndpoint() *string
+	SetOssPrivateUrl(v string) *Config
+	GetOssPrivateUrl() *string
 	SetType(v string) *Config
 	GetType() *string
 	SetSignatureVersion(v string) *Config
@@ -122,6 +126,8 @@ type iConfig interface {
 	GetRetryOptions() *dara.RetryOptions
 	GetTlsMinVersion() *string
 	SetTlsMinVersion(v string) *Config
+	SetIpv4Only(v bool) *Config
+	GetIpv4Only() *bool
 }
 
 // Description:
@@ -221,12 +227,26 @@ type Config struct {
 	//
 	// Alibabacloud/1
 	UserAgent *string `json:"userAgent,omitempty" xml:"userAgent,omitempty"`
+	// disable SDK-side User-Agent insights: when true the SDK skips its default UA
+	// environment detection and acua/acuc generation, keeping the legacy User-Agent prefix
+	// and appending userAgent verbatim.
+	//
+	// example:
+	//
+	// false
+	DisableSdkUserAgentInsights *bool `json:"disableSdkUserAgentInsights,omitempty" xml:"disableSdkUserAgentInsights,omitempty"`
 	// suffix for endpoint
 	//
 	// example:
 	//
 	// aliyun
 	Suffix *string `json:"suffix,omitempty" xml:"suffix,omitempty"`
+	// domain suffix used by generated POP endpoints
+	//
+	// example:
+	//
+	// aliyuncs.com
+	EndpointSuffix *string `json:"endpointSuffix,omitempty" xml:"endpointSuffix,omitempty"`
 	// socks5 proxy
 	Socks5Proxy *string `json:"socks5Proxy,omitempty" xml:"socks5Proxy,omitempty"`
 	// socks5 network
@@ -247,6 +267,8 @@ type Config struct {
 	//
 	// openplatform.aliyuncs.com
 	OpenPlatformEndpoint *string `json:"openPlatformEndpoint,omitempty" xml:"openPlatformEndpoint,omitempty"`
+	// OSS PrivateLink 上传地址（含协议），Runtime 非空配置优先。
+	OssPrivateUrl *string `json:"ossPrivateUrl,omitempty" xml:"ossPrivateUrl,omitempty"`
 	// Deprecated
 	//
 	// credential type
@@ -302,6 +324,12 @@ type Config struct {
 	// http client
 	HttpClient    dara.HttpClient `json:"httpClient,omitempty" xml:"httpClient,omitempty"`
 	TlsMinVersion *string         `json:"tlsMinVersion,omitempty" xml:"tlsMinVersion,omitempty"`
+	// only use IPv4 to connect to the endpoint, AAAA records are ignored
+	//
+	// example:
+	//
+	// false
+	Ipv4Only *bool `json:"ipv4Only,omitempty" xml:"ipv4Only,omitempty"`
 }
 
 func (s Config) String() string {
@@ -384,8 +412,16 @@ func (s *Config) GetUserAgent() *string {
 	return s.UserAgent
 }
 
+func (s *Config) GetDisableSdkUserAgentInsights() *bool {
+	return s.DisableSdkUserAgentInsights
+}
+
 func (s *Config) GetSuffix() *string {
 	return s.Suffix
+}
+
+func (s *Config) GetEndpointSuffix() *string {
+	return s.EndpointSuffix
 }
 
 func (s *Config) GetSocks5Proxy() *string {
@@ -402,6 +438,10 @@ func (s *Config) GetEndpointType() *string {
 
 func (s *Config) GetOpenPlatformEndpoint() *string {
 	return s.OpenPlatformEndpoint
+}
+
+func (s *Config) GetOssPrivateUrl() *string {
+	return s.OssPrivateUrl
 }
 
 func (s *Config) GetType() *string {
@@ -442,6 +482,10 @@ func (s *Config) GetRetryOptions() *dara.RetryOptions {
 
 func (s *Config) GetHttpClient() dara.HttpClient {
 	return s.HttpClient
+}
+
+func (s *Config) GetIpv4Only() *bool {
+	return s.Ipv4Only
 }
 
 func (s *Config) SetAccessKeyId(v string) *Config {
@@ -534,8 +578,18 @@ func (s *Config) SetUserAgent(v string) *Config {
 	return s
 }
 
+func (s *Config) SetDisableSdkUserAgentInsights(v bool) *Config {
+	s.DisableSdkUserAgentInsights = &v
+	return s
+}
+
 func (s *Config) SetSuffix(v string) *Config {
 	s.Suffix = &v
+	return s
+}
+
+func (s *Config) SetEndpointSuffix(v string) *Config {
+	s.EndpointSuffix = &v
 	return s
 }
 
@@ -556,6 +610,11 @@ func (s *Config) SetEndpointType(v string) *Config {
 
 func (s *Config) SetOpenPlatformEndpoint(v string) *Config {
 	s.OpenPlatformEndpoint = &v
+	return s
+}
+
+func (s *Config) SetOssPrivateUrl(v string) *Config {
+	s.OssPrivateUrl = &v
 	return s
 }
 
@@ -609,6 +668,11 @@ func (s *Config) SetHttpClient(v dara.HttpClient) *Config {
 	return s
 }
 
+func (s *Config) SetIpv4Only(v bool) *Config {
+	s.Ipv4Only = &v
+	return s
+}
+
 type iParams interface {
 	dara.Model
 	String() string
@@ -631,19 +695,22 @@ type iParams interface {
 	GetReqBodyType() *string
 	SetStyle(v string) *Params
 	GetStyle() *string
+	SetWebsocketSubProtocol(v string) *Params
+	GetWebsocketSubProtocol() *string
 }
 
 type Params struct {
 	dara.Model
-	Action      *string `json:"action,omitempty" xml:"action,omitempty" require:"true"`
-	Version     *string `json:"version,omitempty" xml:"version,omitempty" require:"true"`
-	Protocol    *string `json:"protocol,omitempty" xml:"protocol,omitempty" require:"true"`
-	Pathname    *string `json:"pathname,omitempty" xml:"pathname,omitempty" require:"true"`
-	Method      *string `json:"method,omitempty" xml:"method,omitempty" require:"true"`
-	AuthType    *string `json:"authType,omitempty" xml:"authType,omitempty" require:"true"`
-	BodyType    *string `json:"bodyType,omitempty" xml:"bodyType,omitempty" require:"true"`
-	ReqBodyType *string `json:"reqBodyType,omitempty" xml:"reqBodyType,omitempty" require:"true"`
-	Style       *string `json:"style,omitempty" xml:"style,omitempty"`
+	Action               *string `json:"action,omitempty" xml:"action,omitempty" require:"true"`
+	Version              *string `json:"version,omitempty" xml:"version,omitempty" require:"true"`
+	Protocol             *string `json:"protocol,omitempty" xml:"protocol,omitempty" require:"true"`
+	Pathname             *string `json:"pathname,omitempty" xml:"pathname,omitempty" require:"true"`
+	Method               *string `json:"method,omitempty" xml:"method,omitempty" require:"true"`
+	AuthType             *string `json:"authType,omitempty" xml:"authType,omitempty" require:"true"`
+	BodyType             *string `json:"bodyType,omitempty" xml:"bodyType,omitempty" require:"true"`
+	ReqBodyType          *string `json:"reqBodyType,omitempty" xml:"reqBodyType,omitempty" require:"true"`
+	Style                *string `json:"style,omitempty" xml:"style,omitempty"`
+	WebsocketSubProtocol *string `json:"websocketSubProtocol,omitempty" xml:"websocketSubProtocol,omitempty"`
 }
 
 func (s Params) String() string {
@@ -732,6 +799,15 @@ func (s *Params) SetReqBodyType(v string) *Params {
 
 func (s *Params) SetStyle(v string) *Params {
 	s.Style = &v
+	return s
+}
+
+func (s *Params) GetWebsocketSubProtocol() *string {
+	return s.WebsocketSubProtocol
+}
+
+func (s *Params) SetWebsocketSubProtocol(v string) *Params {
+	s.WebsocketSubProtocol = &v
 	return s
 }
 
